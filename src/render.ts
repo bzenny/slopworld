@@ -1,5 +1,5 @@
 // Canvas 2D renderer: sprite atlas from /assets/sprites.json with per-ID glyph fallback.
-import { CREATURES, FX, ITEMS, TILES } from './defs';
+import { CREATURES, EFFECTS, FX, ITEMS, MUTATIONS, TILES } from './defs';
 import { Game } from './game';
 
 const TS = 16, SCALE = 2, CELL = TS * SCALE;
@@ -7,6 +7,24 @@ const SIDEBAR = 270, LOG_LINES = 7, LINE_H = 18;
 
 type Frame = HTMLCanvasElement;
 const atlas = new Map<string, Frame[]>();
+const tinted = new Map<string, Frame[]>();   // `${id}|${tint}` -> multiplied frames
+
+function tintFrames(id: string, tint: string): Frame[] | undefined {
+  const key = `${id}|${tint}`;
+  let out = tinted.get(key);
+  if (!out) {
+    const src = atlas.get(id); if (!src) return undefined;
+    out = src.map(f => {
+      const c = document.createElement('canvas'); c.width = f.width; c.height = f.height;
+      const g = c.getContext('2d')!;
+      g.drawImage(f, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.fillRect(0, 0, c.width, c.height);
+      g.globalCompositeOperation = 'destination-in'; g.drawImage(f, 0, 0);
+      return c;
+    });
+    tinted.set(key, out);
+  }
+  return out;
+}
 
 export async function loadAtlas(): Promise<number> {
   try {
@@ -45,6 +63,7 @@ export class Renderer {
   frame = 0;
   fxFrame = -1;   // hit flash shows only until the next animation tick
   overlay: Overlay = null;
+  hint: string | null = null;   // prompt line (e.g. aiming acid spit)
   constructor(public canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
   }
@@ -63,9 +82,9 @@ export class Renderer {
   }
 
   /** draw a sprite if available; returns false if caller should fall back to glyph */
-  private sprite(id: string, px: number, py: number): boolean {
+  private sprite(id: string, px: number, py: number, tint?: string): boolean {
     if (!this.useSprites) return false;
-    const f = atlas.get(id); if (!f) return false;
+    const f = tint ? tintFrames(id, tint) : atlas.get(id); if (!f) return false;
     this.ctx.drawImage(f[this.frame % f.length], px, py, CELL, CELL);
     return true;
   }
@@ -79,11 +98,11 @@ export class Renderer {
     } else this.glyph(d.glyph, d.fg, d.bg, px, py);
   }
 
-  private thing(id: string, px: number, py: number, under?: string) {
-    if (this.sprite(id, px, py)) return;
+  private thing(id: string, px: number, py: number, under?: string, tint?: string) {
+    if (this.sprite(id, px, py, tint)) return;
     const d = CREATURES[id] ?? ITEMS[id] ?? FX[id];
     const bg = this.useSprites ? null : (under && TILES[under]?.bg) || '#000';
-    this.glyph(d?.glyph ?? '?', d?.fg ?? '#f0f', bg, px, py);
+    this.glyph(d?.glyph ?? '?', tint ?? d?.fg ?? '#f0f', bg, px, py);
   }
 
   draw(g: Game) {
@@ -114,11 +133,12 @@ export class Renderer {
       c.globalAlpha = g.visible.has(i) ? 0.85 : 0.35; this.thing(m.decals[k], x * CELL, y * CELL, m.tiles[i]); c.globalAlpha = 1;
     }
     for (const it of m.items) if (vis(it.x, it.y)) this.thing(it.id, (it.x - cx) * CELL, (it.y - cy) * CELL, m.tiles[it.y * m.w + it.x]);
+    for (const e of m.entities) if (!vis(e.x, e.y) && g.senses(e)) { c.globalAlpha = 0.5; this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL); c.globalAlpha = 1; }
     for (const e of m.entities) if (vis(e.x, e.y)) {
       this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL, m.tiles[e.y * m.w + e.x]);
       if (e.hostile && e.hp < e.maxHp) { c.fillStyle = '#400'; c.fillRect((e.x - cx) * CELL + 2, (e.y - cy) * CELL, CELL - 4, 3); c.fillStyle = '#f33'; c.fillRect((e.x - cx) * CELL + 2, (e.y - cy) * CELL, (CELL - 4) * e.hp / e.maxHp, 3); }
     }
-    if (!g.dead) this.thing('player', (p.x - cx) * CELL, (p.y - cy) * CELL, m.tiles[p.y * m.w + p.x]);
+    if (!g.dead) this.thing('player', (p.x - cx) * CELL, (p.y - cy) * CELL, m.tiles[p.y * m.w + p.x], g.playerTint());
     if (this.frame === this.fxFrame) { c.globalAlpha = 0.7; for (const i of g.fx) this.thing('fx_hit', (i % m.w - cx) * CELL, (((i / m.w) | 0) - cy) * CELL); c.globalAlpha = 1; }
     c.restore();
     this.sidebar(g, viewW, H);
@@ -126,6 +146,8 @@ export class Renderer {
     if (this.overlay === 'inv') this.inventory(g);
     if (this.overlay === 'help') this.help();
     if (this.overlay === 'map') this.minimap(g);
+    if (this.hint) { c.fillStyle = 'rgba(0,0,0,0.75)'; c.fillRect(0, 0, viewW, 26); this.text(this.hint, viewW / 2, 6, '#d0ff40', 15, 'center'); }
+    if (g.pendingChoice) this.choice(g);
     if (g.dead) this.death(g);
   }
 
@@ -147,7 +169,13 @@ export class Renderer {
     line(`Level ${g.level}   XP ${g.xp}/${g.xpNext}`);
     line(`Atk ${g.atk}   Def ${g.def}`);
     line(`Gold ${g.gold}`, '#ffd700');
-    if (g.poison > 0) line(`Poisoned (${g.poison})`, '#80ff40');
+    line(`Slop ${p.slop ?? 0}%`, '#8fdc5a', 12);
+    c.fillStyle = '#132a10'; c.fillRect(x, y - 4, SIDEBAR - 30, 6); c.fillStyle = '#8fdc5a'; c.fillRect(x, y - 4, (SIDEBAR - 30) * (p.slop ?? 0) / 100, 6); y += 8;
+    for (const f of p.effects ?? []) line(`${EFFECTS[f.id]?.name ?? f.id} (${f.turns})`, EFFECTS[f.id]?.color ?? '#ddd', 12);
+    for (const id of p.mutations ?? []) {
+      const d = MUTATIONS[id]; const cd = g.cooldowns[id] ?? 0;
+      line(`${d?.kind === 'defect' ? '-' : '+'} ${d?.name ?? id}${d?.ability ? (cd > 0 ? ` (${cd})` : ' [f]') : ''}`, d?.kind === 'defect' ? '#d08080' : d?.tint ?? '#a0d0ff', 12);
+    }
     y += 6;
     line(g.locationName(), '#c0a0ff');
     line(g.map.theme === 'overworld' ? 'Surface' : `Depth ${g.map.depth}`, '#c0a0ff');
@@ -202,6 +230,12 @@ export class Renderer {
       'Stairs: > down, < up. Step onto an entrance to enter it.',
       'Inventory: i, then a letter to quaff / wield / wear / read',
       'World map: m        Sprites/glyphs: t        Help: ?',
+      'Fire (acid spit mutation): f, then a direction',
+      '',
+      'SLOP: sludge, slimes and cave mushrooms fill your slop meter.',
+      'Every 20% you mutate: pick one of three (a/b/c). From 40%',
+      'on, one offer is a stronger deal that comes with a defect.',
+      'A priest can cleanse you (bump them) - for 10 gold per slop.',
       '',
       'Sewers lie under city grates; catacombs under church crypts.',
       'Barrows and tunnels dot the wilds; caves hide in the mountains.',
@@ -209,6 +243,32 @@ export class Renderer {
     ];
     const [x, y] = this.panel(620, 60 + lines.length * 22, 'Help');
     lines.forEach((l, k) => this.text(l, x + 20, y + 44 + k * 22, '#ddd', 14));
+  }
+
+  private choice(g: Game) {
+    const ch = g.pendingChoice!;
+    if (ch.kind === 'cleanse') {
+      const [x, y] = this.panel(460, 150, 'Cleansing rite');
+      this.text(`Pay ${ch.cost} gold (you have ${g.gold}) to purge slop`, x + 230, y + 48, '#ddd', 14, 'center');
+      this.text('and lose your most recent mutation?', x + 230, y + 70, '#ddd', 14, 'center');
+      this.text('y = pay      n = refuse', x + 230, y + 108, '#8fdc5a', 15, 'center');
+      return;
+    }
+    const rows = ch.options.map(o => o.ids.map(id => MUTATIONS[id]));
+    const h = 70 + rows.reduce((n, r) => n + 14 + r.length * 38, 0);
+    const [x, y] = this.panel(560, h, `Slop ${ch.threshold}%: you mutate! (choose a/b/c)`);
+    let py = y + 46;
+    rows.forEach((r, k) => {
+      this.text(`${String.fromCharCode(97 + k)})`, x + 20, py, ch.options[k].deal ? '#ffd060' : '#ddd', 15);
+      if (ch.options[k].deal) this.text('DEAL', x + 20, py + 18, '#ffd060', 12);
+      for (const d of r) {
+        const col = d.kind === 'defect' ? '#ff8080' : d.tint ?? '#a0d0ff';
+        this.text(`${d.name}  [${d.kind}]`, x + 90, py, col, 15);
+        this.text(d.desc, x + 90, py + 18, '#999', 13);
+        py += 38;
+      }
+      py += 14;
+    });
   }
 
   private minimap(g: Game) {

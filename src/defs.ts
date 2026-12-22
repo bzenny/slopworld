@@ -1,10 +1,11 @@
 // Data-driven definitions keyed by CONTRACT.md IDs. Every ID has a glyph+colour fallback.
 // No DOM here: imported by the headless sim.
+import type { Game } from './game';
 
 export interface TileDef { name: string; glyph: string; fg: string; bg: string; walk: boolean; opaque: boolean; under?: string; }
-export interface CreatureDef { name: string; glyph: string; fg: string; hp: number; atk: number; def: number; xp: number; hostile: boolean; speed?: number; erratic?: number; }
+export interface CreatureDef { name: string; glyph: string; fg: string; hp: number; atk: number; def: number; xp: number; hostile: boolean; speed?: number; erratic?: number; slopHit?: number; }
 export type ItemKind = 'potion' | 'weapon' | 'armor' | 'shield' | 'gold' | 'food' | 'scroll' | 'torch' | 'misc';
-export interface ItemDef { name: string; glyph: string; fg: string; kind: ItemKind; atk?: number; def?: number; heal?: number; }
+export interface ItemDef { name: string; glyph: string; fg: string; kind: ItemKind; atk?: number; def?: number; heal?: number; twoHanded?: boolean; }
 
 const T = (name: string, glyph: string, fg: string, bg: string, walk: boolean, opaque: boolean, under?: string): TileDef =>
   ({ name, glyph, fg, bg, walk, opaque, under });
@@ -82,25 +83,25 @@ export const TILES: Record<string, TileDef> = {
 };
 
 export const CREATURES: Record<string, CreatureDef> = {
-  player: { name: 'you', glyph: '@', fg: '#ffffff', hp: 30, atk: 3, def: 0, xp: 0, hostile: false },
+  player: { name: 'you', glyph: '@', fg: '#ffffff', hp: 30, atk: 3, def: 0, xp: 0, hostile: false, speed: 100 },
   townsfolk: { name: 'townsperson', glyph: 't', fg: '#d0b090', hp: 10, atk: 1, def: 0, xp: 0, hostile: false },
   guard: { name: 'guard', glyph: 'G', fg: '#8090ff', hp: 40, atk: 8, def: 4, xp: 0, hostile: false },
   merchant: { name: 'merchant', glyph: 'm', fg: '#ffd040', hp: 12, atk: 1, def: 0, xp: 0, hostile: false },
   priest: { name: 'priest', glyph: 'p', fg: '#f0f0ff', hp: 12, atk: 1, def: 0, xp: 0, hostile: false },
-  rat: { name: 'rat', glyph: 'r', fg: '#a08060', hp: 4, atk: 2, def: 0, xp: 2, hostile: true },
+  rat: { name: 'rat', glyph: 'r', fg: '#a08060', hp: 4, atk: 2, def: 0, xp: 2, hostile: true, speed: 120 },
   giant_rat: { name: 'giant rat', glyph: 'R', fg: '#c09070', hp: 8, atk: 3, def: 0, xp: 4, hostile: true },
-  bat: { name: 'bat', glyph: 'b', fg: '#a070a0', hp: 5, atk: 2, def: 0, xp: 3, hostile: true, speed: 2, erratic: 0.5 },
-  slime: { name: 'slime', glyph: 's', fg: '#60d060', hp: 10, atk: 2, def: 1, xp: 4, hostile: true },
-  green_ooze: { name: 'green ooze', glyph: 'O', fg: '#40ff40', hp: 14, atk: 4, def: 1, xp: 7, hostile: true },
+  bat: { name: 'bat', glyph: 'b', fg: '#a070a0', hp: 5, atk: 2, def: 0, xp: 3, hostile: true, speed: 200, erratic: 0.5 },
+  slime: { name: 'slime', glyph: 's', fg: '#60d060', hp: 10, atk: 2, def: 1, xp: 4, hostile: true, speed: 70, slopHit: 2 },
+  green_ooze: { name: 'green ooze', glyph: 'O', fg: '#40ff40', hp: 14, atk: 4, def: 1, xp: 7, hostile: true, speed: 60, slopHit: 2 },
   spider: { name: 'spider', glyph: 'x', fg: '#c04040', hp: 8, atk: 4, def: 0, xp: 5, hostile: true },
   skeleton: { name: 'skeleton', glyph: 'z', fg: '#e0e0e0', hp: 12, atk: 4, def: 1, xp: 7, hostile: true },
-  zombie: { name: 'zombie', glyph: 'Z', fg: '#80a060', hp: 18, atk: 4, def: 1, xp: 8, hostile: true },
+  zombie: { name: 'zombie', glyph: 'Z', fg: '#80a060', hp: 18, atk: 4, def: 1, xp: 8, hostile: true, speed: 60 },
   ghoul: { name: 'ghoul', glyph: 'g', fg: '#a0c080', hp: 20, atk: 6, def: 2, xp: 12, hostile: true },
   wraith: { name: 'wraith', glyph: 'W', fg: '#b0b0ff', hp: 22, atk: 7, def: 2, xp: 15, hostile: true },
   goblin: { name: 'goblin', glyph: 'k', fg: '#60c040', hp: 9, atk: 3, def: 1, xp: 5, hostile: true },
   bandit: { name: 'bandit', glyph: 'B', fg: '#d06030', hp: 14, atk: 5, def: 1, xp: 9, hostile: true },
-  wolf: { name: 'wolf', glyph: 'w', fg: '#a0a0a0', hp: 10, atk: 4, def: 0, xp: 6, hostile: true },
-  cave_troll: { name: 'cave troll', glyph: 'T', fg: '#80a080', hp: 35, atk: 8, def: 3, xp: 25, hostile: true },
+  wolf: { name: 'wolf', glyph: 'w', fg: '#a0a0a0', hp: 10, atk: 4, def: 0, xp: 6, hostile: true, speed: 130 },
+  cave_troll: { name: 'cave troll', glyph: 'T', fg: '#80a080', hp: 35, atk: 8, def: 3, xp: 25, hostile: true, speed: 80 },
   axolotl_king: { name: 'Axolotl King', glyph: 'A', fg: '#ff80c0', hp: 80, atk: 10, def: 4, xp: 120, hostile: true },
 };
 
@@ -110,9 +111,9 @@ export const ITEMS: Record<string, ItemDef> = {
   scroll: { name: 'scroll of mapping', glyph: '?', fg: '#f0e0c0', kind: 'scroll' },
   dagger: { name: 'dagger', glyph: ')', fg: '#c0c0d0', kind: 'weapon', atk: 2 },
   sword: { name: 'sword', glyph: ')', fg: '#e0e0f0', kind: 'weapon', atk: 4 },
-  axe: { name: 'axe', glyph: ')', fg: '#d0b090', kind: 'weapon', atk: 5 },
-  mace: { name: 'mace', glyph: ')', fg: '#b0b0b0', kind: 'weapon', atk: 4 },
-  spear: { name: 'spear', glyph: '/', fg: '#c0a070', kind: 'weapon', atk: 3 },
+  axe: { name: 'axe', glyph: ')', fg: '#d0b090', kind: 'weapon', atk: 5, twoHanded: true },
+  mace: { name: 'mace', glyph: ')', fg: '#b0b0b0', kind: 'weapon', atk: 4, twoHanded: true },
+  spear: { name: 'spear', glyph: '/', fg: '#c0a070', kind: 'weapon', atk: 3, twoHanded: true },
   leather_armor: { name: 'leather armor', glyph: '[', fg: '#a07040', kind: 'armor', def: 1 },
   chain_armor: { name: 'chain mail', glyph: '[', fg: '#c0c0d0', kind: 'armor', def: 3 },
   shield: { name: 'shield', glyph: ']', fg: '#c0a060', kind: 'shield', def: 1 },
@@ -158,7 +159,13 @@ export const LOOT: [string, number, number][] = [
 ];
 
 // ---- runtime data model (shared by world/dungeon/game) ----
-export interface Entity { uid: number; kind: string; x: number; y: number; hp: number; maxHp: number; atk: number; def: number; xp: number; hostile: boolean; awake: boolean; home?: Rect; }
+export interface Effect { id: string; turns: number; mag: number; }
+export interface Entity {
+  uid: number; kind: string; x: number; y: number; hp: number; maxHp: number; atk: number; def: number; xp: number; hostile: boolean; awake: boolean; home?: Rect;
+  effects?: Effect[];
+  faction?: string; mutations?: string[]; slop?: number; talk?: string; lore?: string;   // Qud-layer parts (only mutations/slop used yet)
+  provoked?: boolean;   // attacked by the player: overrides calming mutations
+}
 export interface FloorItem { id: string; x: number; y: number; qty: number; }
 export interface Rect { x: number; y: number; w: number; h: number; }
 export interface Pos { mapId: string; x: number; y: number; }
@@ -178,3 +185,67 @@ export interface World { seed: number; continents: Continent[]; }
 
 export const walkable = (id: string) => TILES[id]?.walk ?? false;
 export const opaque = (id: string) => TILES[id]?.opaque ?? true;
+
+// ---- Qud layer: effects + mutations (data-driven: new rows, not new code paths) ----
+/** Stat modifiers shared by effects and mutations. speed multiplies; everything else adds (regenEvery: lowest wins). */
+export interface Mods {
+  atk?: number; def?: number; fov?: number; fovUnder?: number; wake?: number;
+  speed?: number; speedAdd?: number; misdirect?: number; regenEvery?: number;
+}
+export interface EffectDef extends Mods {
+  name: string; color: string;
+  onApply?(g: Game, e: Entity, eff: Effect): void;
+  onTick?(g: Game, e: Entity, eff: Effect): void;
+  onExpire?(g: Game, e: Entity, eff: Effect): void;
+}
+export const EFFECTS: Record<string, EffectDef> = {
+  poisoned: { name: 'poisoned', color: '#80ff40', onTick: (g, e, f) => g.hurt(e, f.mag, 'poison') },
+  bleeding: { name: 'bleeding', color: '#ff4040', onTick: (g, e, f) => g.hurt(e, f.mag, 'blood loss') },
+  slowed: { name: 'slowed', color: '#8080c0', speed: 0.5 },
+  hasted: { name: 'hasted', color: '#ffff60', speed: 2 },
+  confused: { name: 'confused', color: '#ff80ff', misdirect: 0.3 },
+  glowing: { name: 'glowing', color: '#c0ff80', fov: 2, wake: 3 },
+};
+
+export type MutationKind = 'physical' | 'mental' | 'defect';
+export interface MutationDef extends Mods {
+  id: string; name: string; kind: MutationKind; desc: string; msg: string; tint?: string;
+  walk?: string[];          // extra tiles the player may walk on
+  calms?: string[];         // creature kinds that stay peaceful unless provoked
+  senses?: { kinds: string[]; range: number };   // seen through walls
+  shunnedBy?: string[];     // creature kinds that refuse to talk
+  shield2h?: boolean;       // shield usable with two-handed weapons
+  ability?: { cmd: 'fire'; range: number; cooldown: number; effect: string; turns: number };
+  apply?(g: Game): void;    // once, on gain
+  remove?(g: Game): void;   // once, on cleanse
+  onTurn?(g: Game): void;   // every player turn
+}
+const UNDEAD = ['skeleton', 'zombie', 'ghoul', 'wraith'];
+export const MUTATIONS: Record<string, MutationDef> = {
+  ooze_skin: { id: 'ooze_skin', name: 'Ooze skin', kind: 'physical', desc: '+2 def, -10 speed', msg: 'Your skin turns to ooze.', tint: '#80ff80', def: 2, speedAdd: -10 },
+  extra_arm: { id: 'extra_arm', name: 'Extra arm', kind: 'physical', desc: '+1 atk; shield with two-handed weapons', msg: 'A third arm bursts from your side.', tint: '#ffc0a0', atk: 1, shield2h: true,
+    remove: g => { if (g.shield && g.weapon && ITEMS[g.weapon].twoHanded) { g.shield = null; g.log('With one arm fewer, you sling your shield on your back.', '#a0a0a0'); } } },
+  gills: { id: 'gills', name: 'Gills', kind: 'physical', desc: 'swim shallow water', msg: 'Gills open along your neck.', tint: '#80c0ff', walk: ['ow_water', 'cave_water'] },
+  acid_spit: { id: 'acid_spit', name: 'Acid spit', kind: 'physical', desc: 'f: ranged acid (5), bleeds, 10-turn cooldown', msg: 'Your spit sizzles on the ground.', tint: '#d0ff40',
+    ability: { cmd: 'fire', range: 5, cooldown: 10, effect: 'bleeding', turns: 4 } },
+  night_eyes: { id: 'night_eyes', name: 'Night eyes', kind: 'physical', desc: '+3 sight underground', msg: 'Your pupils swell into black pools.', tint: '#c090ff', fovUnder: 3 },
+  regrowth: { id: 'regrowth', name: 'Regrowth', kind: 'physical', desc: 'regenerate 3x faster', msg: 'Your wounds itch as they knit.', tint: '#ff9090', regenEvery: 4 },
+  rat_speech: { id: 'rat_speech', name: 'Rat speech', kind: 'mental', desc: 'rats leave you be unless attacked', msg: 'The squeaking in the walls starts to make sense.', calms: ['rat', 'giant_rat'] },
+  bone_sense: { id: 'bone_sense', name: 'Bone sense', kind: 'mental', desc: 'sense undead through walls (10)', msg: 'You feel the dead rattle in their graves.', senses: { kinds: UNDEAD, range: 10 } },
+  dread: { id: 'dread', name: 'Dread', kind: 'mental', desc: 'adjacent foes may become confused', msg: 'An aura of dread seeps from you.',
+    onTurn: g => { for (const e of g.adjacentFoes()) if (g.roll(0.25)) g.addEffect(e, 'confused', 2); } },
+  brittle: { id: 'brittle', name: 'Brittle bones', kind: 'defect', desc: '-2 def', msg: 'Your bones grow thin and brittle.', def: -2 },
+  stench: { id: 'stench', name: 'Stench', kind: 'defect', desc: 'townsfolk shun you; monsters smell you', msg: 'You reek of the sewers. Permanently.', shunnedBy: ['townsfolk', 'merchant'], wake: 3 },
+  hunger: { id: 'hunger', name: 'Hunger', kind: 'defect', desc: 'lose HP unless you ate in the last 150 turns', msg: 'A gnawing hunger takes root in you.',
+    apply: g => { g.lastAte = g.turn; },
+    onTurn: g => { if (g.turn - g.lastAte > 150 && g.turn % 30 === 0) { g.log('Your hunger gnaws at you.', '#ff8080'); g.hurt(g.player, 1, 'hunger'); } } },
+};
+
+/** Slop: crossing a threshold opens a mutation choice. */
+export const SLOP_THRESHOLDS = [20, 40, 60, 80, 100];
+export const SLOP_DEAL_FROM = 40;   // from here, one offer is a stronger good+good+defect deal
+/** Tiles that feed slop. perTurn: while standing on it; step: once when entered (consume replaces the tile). */
+export const TILE_SLOP: Record<string, { perTurn?: number; step?: number; effect?: [string, number]; consume?: string; msg?: string }> = {
+  sewer_sludge: { perTurn: 3 },
+  mushroom: { step: 5, effect: ['glowing', 40], consume: 'cave_floor', msg: 'You eat the strange mushroom. You begin to glow.' },
+};

@@ -1,8 +1,8 @@
 // Headless verification: world contract checks for 3 seeds + a bot that plays ~2000 turns.
 import * as ROT from 'rot-js';
-import { walkable } from '../src/defs';
+import { CREATURES, Entity, MUTATIONS, walkable } from '../src/defs';
 import { generateLevel, MAX_DEPTH } from '../src/dungeon';
-import { Game } from '../src/game';
+import { Choice, Game } from '../src/game';
 import { bfs, DIRS8 } from '../src/rng';
 import { generateWorld } from '../src/world';
 
@@ -74,12 +74,16 @@ for (const seed of [1, 42, 12345]) {
     }
     return m.down ?? null;
   };
+  let picks = 0, spits = 0;
   for (let i = 0; i < 2000; i++) {
     if (g.dead) { deaths++; games++; g = new Game(777 + games); path = []; continue; }
+    if (g.pendingChoice) { const ch = g.pendingChoice; g.act({ t: 'choose', index: ch.kind === 'mutation' ? Math.floor(Math.random() * ch.options.length) : 1 }); picks++; continue; }
+    if (i % 50 === 49) g.addSlop(4);   // keep the mutation path exercised
     const p = g.player, m = g.map;
     mapsVisited.add(m.id); maxDepth = Math.max(maxDepth, m.depth);
     if (p.hp < p.maxHp * 0.4) { const k = g.inv.findIndex(s => s.id === 'potion_red' || s.id === 'food'); if (k >= 0) { g.act({ t: 'use', index: k }); continue; } }
-    const foe = DIRS8.map(([dx, dy]) => g.entityAt(p.x + dx, p.y + dy)).find(e => e && e.hostile);
+    const foe = DIRS8.map(([dx, dy]) => g.entityAt(p.x + dx, p.y + dy)).find(e => e && g.isHostile(e));
+    if (foe && g.hasMutation('acid_spit') && !g.cooldowns.acid_spit) { g.act({ t: 'fire', dx: foe.x - p.x, dy: foe.y - p.y }); spits++; continue; }
     if (foe) { g.act({ t: 'move', dx: foe.x - p.x, dy: foe.y - p.y }); continue; }
     if (m.items.some(it => it.x === p.x && it.y === p.y)) { g.act({ t: 'pickup' }); continue; }
     const tile = m.tiles[p.y * m.w + p.x];
@@ -93,7 +97,7 @@ for (const seed of [1, 42, 12345]) {
     const key = `${m.id}@${tgt}`;
     if (tgt && (key !== pathTarget || !path.length)) {
       pathTarget = key; path = [];
-      const astar = new ROT.Path.AStar(tgt[0], tgt[1], (x, y) => walkable(g.tileAt(x, y)), { topology: 8 });
+      const astar = new ROT.Path.AStar(tgt[0], tgt[1], (x, y) => g.playerCanWalk(g.tileAt(x, y)), { topology: 8 });
       astar.compute(p.x, p.y, (x, y) => { path.push([x, y]); });
       path.shift();
     }
@@ -107,7 +111,8 @@ for (const seed of [1, 42, 12345]) {
       if (!g.act({ t: 'move', dx, dy })) g.act({ t: 'wait' });
     }
   }
-  console.log(`bot: 2000 steps in ${Date.now() - t0}ms, games ${games}, deaths ${deaths}, maps visited ${mapsVisited.size}, max depth ${maxDepth}, level ${g.level}, gold ${g.gold}, kills ${g.kills}`);
+  console.log(`bot: 2000 steps in ${Date.now() - t0}ms, games ${games}, deaths ${deaths}, maps visited ${mapsVisited.size}, max depth ${maxDepth}, level ${g.level}, gold ${g.gold}, kills ${g.kills}, mutation picks ${picks}, spits ${spits}, slop ${g.player.slop}, mutations [${g.player.mutations}]`);
+  check(picks > 0, 'bot made mutation picks');
   check(mapsVisited.size >= 3, 'bot visited several maps');
   if (!g.dead) {
     const blob = g.toSave(), g2 = Game.fromSave(blob);
@@ -116,6 +121,118 @@ for (const seed of [1, 42, 12345]) {
     const decals = [...g.maps.values()].reduce((n, m) => n + Object.keys(m.decals ?? {}).length, 0);
     console.log(`save: ${(blob.length / 1024).toFixed(0)} KB, decals ${decals}`);
   }
+}
+
+// ---- Phase 0+1 checks ----
+const spawnNear = (g: Game, kind: string, dx = 1, dy = 0): Entity => {
+  const d = CREATURES[kind], p = g.player;
+  const e: Entity = { uid: 9000 + g.map.entities.length, kind, x: p.x + dx, y: p.y + dy, hp: d.hp, maxHp: d.hp, atk: d.atk, def: d.def, xp: d.xp, hostile: d.hostile, awake: true };
+  g.map.entities.push(e); return e;
+};
+const openSpot = (g: Game): void => {   // move the player to a 3x3 patch of plain walkable floor without entities
+  const m = g.map;
+  for (let y = 2; y < m.h - 2; y++) for (let x = 2; x < m.w - 2; x++) {
+    if (DIRS8.concat([[0, 0]]).every(([dx, dy]) => m.tiles[(y + dy) * m.w + x + dx] === 'ow_grass' && !g.entityAt(x + dx, y + dy))) { g.player.x = x; g.player.y = y; g.computeFov(); return; }
+  }
+};
+{
+  // speed scheduler
+  const g = new Game(5);
+  const mk = (kind: string): Entity => ({ uid: 0, kind, x: 0, y: 0, hp: 1, maxHp: 1, atk: 1, def: 0, xp: 0, hostile: true, awake: true });
+  const bat = mk('bat'), gob = mk('goblin'), zom = mk('zombie'), slow = mk('goblin');
+  slow.effects = [{ id: 'slowed', turns: 1e9, mag: 1 }];
+  const sch = new ROT.Scheduler.Speed<{ e: Entity; getSpeed: () => number }>();
+  const n = new Map<Entity, number>();
+  for (const e of [bat, gob, zom, slow]) { sch.add({ e, getSpeed: () => g.speedOf(e) }, true); n.set(e, 0); }
+  for (let i = 0; i < 1000; i++) { const a = sch.next()!; n.set(a.e, n.get(a.e)! + 1); }
+  const r = (e: Entity) => n.get(e)! / n.get(gob)!;
+  console.log(`speed: 1000 ticks -> bat ${n.get(bat)} goblin ${n.get(gob)} zombie ${n.get(zom)} slowed-goblin ${n.get(slow)} (bat ${r(bat).toFixed(2)}x, zombie ${r(zom).toFixed(2)}x, slowed ${r(slow).toFixed(2)}x)`);
+  check(Math.abs(r(bat) - 2) < 0.15, 'bat ~2x a normal monster');
+  check(Math.abs(r(zom) - 0.6) < 0.08, 'zombie ~0.6x');
+  check(Math.abs(r(slow) - 0.5) < 0.08, 'slowed halves actions');
+  g.addEffect(g.player, 'hasted', 5); check(g.speedOf(g.player) === 200, 'hasted doubles player speed');
+}
+{
+  // effects: poison ticks down + damages; confusion misdirects
+  const g = new Game(6); openSpot(g);
+  g.map.entities = g.map.entities.filter(e => Math.abs(e.x - g.player.x) > 20 || Math.abs(e.y - g.player.y) > 20);
+  g.player.hp = 20; g.addEffect(g.player, 'poisoned', 5);
+  for (let i = 0; i < 5; i++) g.act({ t: 'wait' });
+  check(g.player.hp === 15 && !g.hasEffect(g.player, 'poisoned'), `poison: 5 turns -> 5 dmg, then gone (hp ${g.player.hp})`);
+  g.player.hp = g.player.maxHp = 9999; g.addEffect(g.player, 'confused', 1000);
+  const before = g.messages.length; let tries = 0;
+  for (let i = 0; i < 200; i++) { const dx = i % 2 ? 1 : -1; g.act({ t: 'move', dx, dy: 0 }); tries++; }
+  const stumbles = g.messages.slice(before).filter(m => m.text.includes('stumble')).length;
+  console.log(`effects: poison ok, confused stumbled ${stumbles}/${tries}`);
+  check(stumbles > 20 && stumbles < 120, 'confused occasionally misdirects (~30%)');
+  const rat = spawnNear(g, 'goblin'); g.addEffect(rat, 'bleeding', 3, 1); const hp0 = rat.hp;
+  for (let i = 0; i < 6 && rat.hp > 0; i++) (g as any).tickEffects(rat);
+  check(rat.hp === hp0 - 3, 'effects work on monsters (bleeding)');
+}
+{
+  // slop -> 5 overlays; mutation effects
+  const g = new Game(7); let overlays = 0;
+  for (let k = 0; k < 10; k++) { g.addSlop(10); while (g.pendingChoice) { const ch = g.pendingChoice; check(ch.kind === 'mutation' && ch.options.length === 3, `3 offers at ${(ch as any).threshold}`); if (ch.kind === 'mutation') { check(ch.options.some(o => o.ids.some(id => MUTATIONS[id].kind === 'physical')), 'offer has a physical'); check(ch.options.flatMap(o => o.ids).filter(id => MUTATIONS[id].kind === 'defect').length <= 1, '<= 1 defect offered'); if (ch.threshold >= 40) check(ch.options.some(o => o.deal), 'deal offered from 40'); } overlays++; const n0 = g.player.mutations!.length; check(!g.act({ t: 'wait' }), 'time paused during choice'); g.act({ t: 'choose', index: 0 }); check(g.player.mutations!.length > n0, 'pick applies mutation'); } }
+  console.log(`slop: 100 -> ${overlays} overlays, mutations [${g.player.mutations}]`);
+  check(overlays === 5 && g.player.slop === 100, '5 choice overlays to 100 slop');
+
+  const h = new Game(8); openSpot(h);
+  const def0 = h.def, spd0 = h.speedOf(h.player);
+  h.gainMutation('ooze_skin');
+  check(h.def === def0 + 2 && h.speedOf(h.player) === spd0 - 10, 'ooze_skin: +2 def, -10 speed');
+  check(h.playerTint() === MUTATIONS.ooze_skin.tint, 'player tint = newest physical');
+  const m = h.map; let wx = -1, wy = -1;
+  for (let i = 0; i < m.tiles.length && wx < 0; i++) {
+    const x = i % m.w, y = (i / m.w) | 0;
+    if (m.tiles[i] === 'ow_water' && walkable(m.tiles[i - 1]) && !h.entityAt(x - 1, y)) { wx = x; wy = y; }
+  }
+  h.player.x = wx - 1; h.player.y = wy;
+  const okBefore = h.act({ t: 'move', dx: 1, dy: 0 });
+  h.gainMutation('gills');
+  const okAfter = h.act({ t: 'move', dx: 1, dy: 0 });
+  check(!okBefore && okAfter && h.player.x === wx, 'gills: shallow water walkable');
+  openSpot(h); h.map.entities = h.map.entities.filter(e => Math.abs(e.x - h.player.x) > 20 || Math.abs(e.y - h.player.y) > 20);
+  h.player.hp = h.player.maxHp = 500;
+  const rat = spawnNear(h, 'rat');
+  check(h.isHostile(rat), 'rat hostile without rat_speech');
+  h.gainMutation('rat_speech');
+  const hpBefore = h.player.hp;
+  for (let i = 0; i < 20; i++) h.act({ t: 'wait' });
+  check(!h.isHostile(rat) && h.player.hp >= hpBefore, 'rat_speech: rats non-hostile');
+  h.gainMutation('acid_spit'); h.player.mutations = h.player.mutations!.filter(x => x !== 'rat_speech');
+  h.map.entities = h.map.entities.filter(e => e !== rat);
+  const tgt = spawnNear(h, 'goblin', 3, 0); tgt.hp = tgt.maxHp = 50; const thp = tgt.hp;
+  check(h.act({ t: 'fire', dx: 1, dy: 0 }) && tgt.hp <= thp - (h.level + 2) && h.hasEffect(tgt, 'bleeding') && h.cooldowns.acid_spit > 0, 'acid spit: range dmg + bleeding + cooldown');
+
+  // cleanse
+  const c = new Game(9);
+  c.gold = 1000; c.addSlop(45); while (c.pendingChoice) c.act({ t: 'choose', index: 0 });
+  const nm = c.player.mutations!.length, lastMut = c.player.mutations![nm - 1];
+  const priest = c.map.entities.find(e => e.kind === 'priest')!;
+  const spot = DIRS8.find(([dx, dy]) => walkable(c.tileAt(priest.x + dx, priest.y + dy)) && !c.entityAt(priest.x + dx, priest.y + dy))!;
+  c.player.x = priest.x + spot[0]; c.player.y = priest.y + spot[1];
+  c.act({ t: 'move', dx: -spot[0], dy: -spot[1] });
+  const ch = c.pendingChoice as Choice | null;
+  check(ch?.kind === 'cleanse' && ch.cost === 450, 'priest offers cleanse for 10x slop');
+  c.act({ t: 'choose', index: 0 });
+  console.log(`cleanse: gold 1000 -> ${c.gold}, slop 45 -> ${c.player.slop}, mutations ${nm} -> ${c.player.mutations!.length} (removed ${lastMut})`);
+  check(c.gold === 550 && c.player.slop === 20 && c.player.mutations!.length === nm - 1 && !c.player.mutations!.includes(lastMut), 'cleanse: gold deducted, slop reset, newest mutation removed');
+
+  // save v2 round-trip incl. effects + mutations
+  h.addEffect(h.player, 'glowing', 33); h.addSlop(5); h.computeFov();
+  const blob = h.toSave(), h2 = Game.fromSave(blob);
+  check(JSON.stringify(h2.player) === JSON.stringify(h.player) && h2.map.tiles.join() === h.map.tiles.join() && h2.map.seen.join() === h.map.seen.join() && h2.cooldowns.acid_spit === h.cooldowns.acid_spit, 'save v2 round-trip (effects, mutations, slop, tiles, seen)');
+  check(JSON.parse(blob).v === 2, 'save is v2');
+  const fresh = new Game(1).toSave();
+  console.log(`save v2: fresh overworld ${(fresh.length / 1024).toFixed(1)} KB, mutated game ${(blob.length / 1024).toFixed(1)} KB`);
+  check(fresh.length < 120 * 1024, 'overworld save < 120 KB');
+  // v1 migration: old format (raw tile arrays, seen arrays, poison counter)
+  const o = new Game(11); o.map.seen[5] = 1;
+  const p1 = { ...o.player } as any; delete p1.effects; delete p1.mutations; delete p1.slop;
+  const v1 = JSON.stringify({ v: 1, seed: 11, mapId: o.map.id, player: p1, level: 2, xp: 3, gold: 7, turn: 40, inv: o.inv, weapon: o.weapon, armor: o.armor, shield: null, torchTurns: 0, poison: 4, kills: 1, messages: [], maps: [{ id: o.map.id, tiles: o.map.tiles, seen: Array.from(o.map.seen), entities: o.map.entities, items: o.map.items }] });
+  const o2 = Game.fromSave(v1);
+  check(o2.gold === 7 && o2.player.slop === 0 && o2.player.mutations!.length === 0 && o2.player.effects!.some(f => f.id === 'poisoned' && f.turns === 4) && o2.map.seen[5] === 1, 'v1 save migrates (poison -> poisoned effect, slop 0)');
+  console.log(`save v1->v2 migration: poisoned ${o2.player.effects!.find(f => f.id === 'poisoned')?.turns} turns, slop ${o2.player.slop}`);
 }
 
 if (failures) throw new Error(`SIM FAILED: ${failures} check(s)`);
