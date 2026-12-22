@@ -296,6 +296,20 @@ const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math
   console.log(`P2-5 attack ${tf} townsperson: ${kin.length} kin+guards within 8 provoked ${kin.filter(e => e.provoked).length}, ${tf} ${town0} -> ${a.baseRep(tf)}, crown ${crown0} -> ${a.baseRep('crown')}, far kin provoked ${far.filter(e => e.provoked).length}/${far.length}`);
   check(calm0 && kin.some(e => e.kind === 'guard') && kin.every(e => e.provoked && a.isHostile(e)) && a.baseRep(tf) < town0 && a.baseRep('crown') < crown0 && a.met.has(tf), 'P2-5 attack provokes town + guards within 8; town and crown rep drop');
 
+  // 5b. Shift+direction: deliberate attack through act(), vs. bump which swaps
+  const ba = new Game(25);
+  const bt = ba.map.entities.find(e => e.kind === 'townsfolk')!;
+  adjacentTo(ba, bt);
+  const [bdx, bdy] = [bt.x - ba.player.x, bt.y - ba.player.y], [tx0, ty0] = [bt.x, bt.y], bturn = ba.turn;
+  ba.act({ t: 'move', dx: bdx, dy: bdy });
+  const swapped = ba.player.x === tx0 && ba.player.y === ty0 && !bt.provoked && bt.hp === bt.maxHp;
+  adjacentTo(ba, bt);
+  const [adx, ady] = [bt.x - ba.player.x, bt.y - ba.player.y];
+  const took = ba.act({ t: 'attack', dx: adx, dy: ady });
+  const air = ba.act({ t: 'attack', dx: -adx, dy: -ady });
+  console.log(`P2-5b forced attack: bump swapped ${swapped}, attack took turn ${took}, provoked ${!!bt.provoked}, hostile ${ba.isHostile(bt)}, turns ${bturn}->${ba.turn}, swing at air took turn ${air}`);
+  check(swapped && took && !!bt.provoked && ba.isHostile(bt) && !air, 'P2-5b Shift-attack provokes a peaceful creature; bump still swaps; empty swing is free');
+
   // 6. ritual
   const r = new Game(26);
   const npc = r.map.entities.find(e => e.kind === 'townsfolk')!; adjacentTo(r, npc);

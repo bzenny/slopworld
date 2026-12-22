@@ -10,6 +10,7 @@ export type Cmd =
   | { t: 'pickup' } | { t: 'use'; index: number }
   | { t: 'fire'; dx: number; dy: number }        // acid spit (needs the mutation)
   | { t: 'chat'; dx: number; dy: number }        // talk to an adjacent non-hostile creature
+  | { t: 'attack'; dx: number; dy: number }      // deliberate attack (Shift+direction): hits even peaceful creatures
   | { t: 'choose'; index: number };              // resolve pendingChoice (cleanse: 0 = yes, 1 = no)
 
 export interface MutationOffer { ids: string[]; deal: boolean; }
@@ -341,6 +342,11 @@ export class Game {
       }
       case 'fire': took = this.fire(cmd.dx, cmd.dy); break;
       case 'chat': took = this.chat(cmd.dx, cmd.dy); break;
+      case 'attack': {
+        const target = this.entityAt(this.player.x + cmd.dx, this.player.y + cmd.dy);
+        if (!target || target === this.player) { this.log('You swing at the air.', '#808080'); break; }   // free: no turn spent
+        this.attack(this.player, target); took = true; break;
+      }
       case 'wait': took = true; break;
       case 'down': took = this.descend(); break;
       case 'up': took = this.ascend(); break;

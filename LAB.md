@@ -41,5 +41,5 @@ None yet.
     - Cities shun at −10 when slop is 60 (wary) and −30 at 80 (hunted).
     - Priests never turn hostile from reputation alone, so cleansing stays reachable.
     - Tier-change messages appear only for factions the player has met.
-  - Gap: you can't attack a peaceful creature by bumping it, because that swaps places. Acid spit is the only way.
+  - Shift+direction makes a deliberate attack that hits anyone, peaceful or not. Bumping into a peaceful creature still swaps places, and swinging at an empty square costs no turn. The sim check P2-5b covers it.
 - **Next:** Phase 3, generated history and lore with Tracery (see `PLAN-QUD-LAYER.md`).

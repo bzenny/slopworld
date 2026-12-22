@@ -227,7 +227,7 @@ export class Renderer {
   private help() {
     const lines = [
       'Move: arrows / WASD / hjklyubn / numpad (8 directions)',
-      'Attack: bump into an enemy. Bump townsfolk to swap & chat.',
+      'Attack: bump an enemy. Shift+direction attacks anyone (even friends).',
       'Wait: . or numpad 5        Pick up: g',
       'Stairs: > down, < up. Step onto an entrance to enter it.',
       'Inventory: i, then a letter to quaff / wield / wear / read',

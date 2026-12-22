@@ -59,7 +59,9 @@ addEventListener('keydown', ev => {
   }
   let cmd: Cmd | null = null;
   const mv = code.startsWith('Numpad') && MOVES[code] ? MOVES[code] : MOVES[key];
-  if (mv) cmd = { t: 'move', dx: mv[0], dy: mv[1] };
+  const smv = ev.shiftKey ? (code.startsWith('Numpad') && MOVES[code] ? MOVES[code] : MOVES[key.length === 1 ? key.toLowerCase() : key]) : undefined;
+  if (smv) cmd = { t: 'attack', dx: smv[0], dy: smv[1] };   // Shift+direction: deliberate attack
+  else if (mv) cmd = { t: 'move', dx: mv[0], dy: mv[1] };
   else if (key === '.' || code === 'Numpad5' || key === 'Clear') cmd = { t: 'wait' };
   else if (key === '>') cmd = { t: 'down' };
   else if (key === '<') cmd = { t: 'up' };
