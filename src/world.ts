@@ -28,7 +28,7 @@ export function makeCreature(kind: string, x: number, y: number, depth = 1): Ent
   const d = CREATURES[kind];
   const scale = 1 + 0.25 * (depth - 1);
   const hp = Math.round(d.hp * scale);
-  return { uid: uidCounter++, kind, x, y, hp, maxHp: hp, atk: Math.round(d.atk * (1 + 0.15 * (depth - 1))), def: d.def, xp: Math.round(d.xp * scale), hostile: d.hostile, awake: false };
+  return { uid: uidCounter++, kind, x, y, hp, maxHp: hp, atk: Math.round(d.atk * (1 + 0.15 * (depth - 1))), def: d.def, xp: Math.round(d.xp * scale), awake: false, ...(d.faction ? { faction: d.faction } : {}) };
 }
 
 export function newMap(id: string, name: string, theme: GameMap['theme'], depth: number, w: number, h: number, fill: string): GameMap {
@@ -311,7 +311,7 @@ function stampCity(m: GameMap, r: Rect, name: string, capital: boolean, crypt: b
   npcs.push(['guard', cx, r.y + 1], ['guard', cx, r.y + r.h - 2], ['guard', r.x + 1, cy], ['guard', r.x + r.w - 2, cy]);
   for (const [k, x, y] of npcs) {
     if (!walkable(at(x, y)) || m.entities.some(e => e.x === x && e.y === y)) continue;
-    const e = makeCreature(k, x, y); e.home = r; m.entities.push(e);
+    const e = makeCreature(k, x, y); e.home = r; if (e.faction === 'town') e.faction = `town:${cityIdx}`; m.entities.push(e);
   }
   // the city "center" is a guaranteed cobble street tile used for roads & spawning
   set(center[0], center[1], 'cobble');

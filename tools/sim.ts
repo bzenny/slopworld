@@ -114,6 +114,7 @@ for (const seed of [1, 42, 12345]) {
   console.log(`bot: 2000 steps in ${Date.now() - t0}ms, games ${games}, deaths ${deaths}, maps visited ${mapsVisited.size}, max depth ${maxDepth}, level ${g.level}, gold ${g.gold}, kills ${g.kills}, mutation picks ${picks}, spits ${spits}, slop ${g.player.slop}, mutations [${g.player.mutations}]`);
   check(picks > 0, 'bot made mutation picks');
   check(mapsVisited.size >= 3, 'bot visited several maps');
+  console.log(`P2-9 bot final rep: ${Object.keys(g.rep).map(f => `${g.factionName(f)} ${g.effRep(f)}${g.effRep(f) !== g.baseRep(f) ? `(${g.baseRep(f)})` : ''} ${g.tier(f).name}`).join(', ')}; met [${[...g.met]}]`);
   if (!g.dead) {
     const blob = g.toSave(), g2 = Game.fromSave(blob);
     check(g2.map.id === g.map.id && g2.player.x === g.player.x && g2.gold === g.gold && g2.kills === g.kills && g2.maps.size === g.maps.size, 'save/load round-trip');
@@ -126,7 +127,7 @@ for (const seed of [1, 42, 12345]) {
 // ---- Phase 0+1 checks ----
 const spawnNear = (g: Game, kind: string, dx = 1, dy = 0): Entity => {
   const d = CREATURES[kind], p = g.player;
-  const e: Entity = { uid: 9000 + g.map.entities.length, kind, x: p.x + dx, y: p.y + dy, hp: d.hp, maxHp: d.hp, atk: d.atk, def: d.def, xp: d.xp, hostile: d.hostile, awake: true };
+  const e: Entity = { uid: 9000 + g.map.entities.length, kind, x: p.x + dx, y: p.y + dy, hp: d.hp, maxHp: d.hp, atk: d.atk, def: d.def, xp: d.xp, faction: d.faction, awake: true };
   g.map.entities.push(e); return e;
 };
 const openSpot = (g: Game): void => {   // move the player to a 3x3 patch of plain walkable floor without entities
@@ -138,7 +139,7 @@ const openSpot = (g: Game): void => {   // move the player to a 3x3 patch of pla
 {
   // speed scheduler
   const g = new Game(5);
-  const mk = (kind: string): Entity => ({ uid: 0, kind, x: 0, y: 0, hp: 1, maxHp: 1, atk: 1, def: 0, xp: 0, hostile: true, awake: true });
+  const mk = (kind: string): Entity => ({ uid: 0, kind, x: 0, y: 0, hp: 1, maxHp: 1, atk: 1, def: 0, xp: 0, awake: true });
   const bat = mk('bat'), gob = mk('goblin'), zom = mk('zombie'), slow = mk('goblin');
   slow.effects = [{ id: 'slowed', turns: 1e9, mag: 1 }];
   const sch = new ROT.Scheduler.Speed<{ e: Entity; getSpeed: () => number }>();
@@ -222,17 +223,126 @@ const openSpot = (g: Game): void => {   // move the player to a 3x3 patch of pla
   h.addEffect(h.player, 'glowing', 33); h.addSlop(5); h.computeFov();
   const blob = h.toSave(), h2 = Game.fromSave(blob);
   check(JSON.stringify(h2.player) === JSON.stringify(h.player) && h2.map.tiles.join() === h.map.tiles.join() && h2.map.seen.join() === h.map.seen.join() && h2.cooldowns.acid_spit === h.cooldowns.acid_spit, 'save v2 round-trip (effects, mutations, slop, tiles, seen)');
-  check(JSON.parse(blob).v === 2, 'save is v2');
+  check(JSON.parse(blob).v === 3, 'save is v3');
   const fresh = new Game(1).toSave();
   console.log(`save v2: fresh overworld ${(fresh.length / 1024).toFixed(1)} KB, mutated game ${(blob.length / 1024).toFixed(1)} KB`);
   check(fresh.length < 120 * 1024, 'overworld save < 120 KB');
   // v1 migration: old format (raw tile arrays, seen arrays, poison counter)
   const o = new Game(11); o.map.seen[5] = 1;
   const p1 = { ...o.player } as any; delete p1.effects; delete p1.mutations; delete p1.slop;
-  const v1 = JSON.stringify({ v: 1, seed: 11, mapId: o.map.id, player: p1, level: 2, xp: 3, gold: 7, turn: 40, inv: o.inv, weapon: o.weapon, armor: o.armor, shield: null, torchTurns: 0, poison: 4, kills: 1, messages: [], maps: [{ id: o.map.id, tiles: o.map.tiles, seen: Array.from(o.map.seen), entities: o.map.entities, items: o.map.items }] });
+  const v1 = JSON.stringify({ v: 1, seed: 11, mapId: o.map.id, player: p1, level: 2, xp: 3, gold: 7, turn: 40, inv: o.inv, weapon: o.weapon, armor: o.armor, shield: null, torchTurns: 0, poison: 4, kills: 1, messages: [], maps: [{ id: o.map.id, tiles: o.map.tiles, seen: Array.from(o.map.seen), entities: o.map.entities.map(e => ({ ...e, faction: undefined, hostile: !['town', 'crown'].includes(CREATURES[e.kind].faction!) })), items: o.map.items }] });
   const o2 = Game.fromSave(v1);
+  const o2ok = o2.map.entities.every(e => !('hostile' in e) && e.faction === o.map.entities.find(x => x.uid === e.uid)?.faction) && JSON.stringify(o2.rep) === JSON.stringify(new Game(11).rep);
+  check(o2ok, 'v1 -> v3: factions restored, hostile dropped, rep defaults');
+  console.log(`P2-8b save v1->v3: ${o2.map.entities.length} entities re-factioned ${o2ok ? 'ok' : 'BAD'}`);
   check(o2.gold === 7 && o2.player.slop === 0 && o2.player.mutations!.length === 0 && o2.player.effects!.some(f => f.id === 'poisoned' && f.turns === 4) && o2.map.seen[5] === 1, 'v1 save migrates (poison -> poisoned effect, slop 0)');
   console.log(`save v1->v2 migration: poisoned ${o2.player.effects!.find(f => f.id === 'poisoned')?.turns} turns, slop ${o2.player.slop}`);
+}
+
+// ---- Phase 2: factions & reputation ----
+const adjacentTo = (g: Game, e: Entity): boolean => {   // put the player next to e
+  const spot = DIRS8.find(([dx, dy]) => walkable(g.tileAt(e.x + dx, e.y + dy)) && !g.entityAt(e.x + dx, e.y + dy));
+  if (!spot) return false;
+  g.player.x = e.x + spot[0]; g.player.y = e.y + spot[1]; g.computeFov(); return true;
+};
+const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= r;
+{
+  // 1. three rat kills
+  const g = new Game(21); openSpot(g); g.map.entities = g.map.entities.filter(e => !near(e, g.player, 20));
+  g.player.hp = g.player.maxHp = 500;
+  const t0 = g.tier('gutter').name, r0 = g.baseRep('gutter');
+  for (let i = 0; i < 3; i++) { const r = spawnNear(g, 'rat'); while (r.hp > 0) g.attack(g.player, r); }
+  const logged = g.messages.some(m => m.text === 'The Gutter Kin now regard you as Hated.');
+  console.log(`P2-1 three rats: gutter ${r0} ${t0} -> ${g.baseRep('gutter')} ${g.tier('gutter').name}, logged ${logged}`);
+  check(g.baseRep('gutter') === r0 - 30 && t0 === 'Disliked' && g.tier('gutter').name === 'Hated' && logged, 'P2-1 3 rats: gutter -30, Disliked -> Hated');
+
+  // 2. rat speech
+  const h = new Game(22); openSpot(h);
+  const rat = spawnNear(h, 'rat'); const before = h.isHostile(rat);
+  h.gainMutation('rat_speech');
+  console.log(`P2-2 rat_speech: effRep gutter ${h.effRep('gutter')} (base ${h.baseRep('gutter')}), rat hostile ${before} -> ${h.isHostile(rat)}`);
+  check(before && h.effRep('gutter') >= 0 && !h.isHostile(rat), 'P2-2 rat_speech makes rats non-hostile');
+
+  // 3. cultists
+  const c = new Game(23); openSpot(c);
+  const cu = spawnNear(c, 'cultist'); const hostile0 = c.isHostile(cu);
+  c.addSlop(20); while (c.pendingChoice) c.act({ t: 'choose', index: 0 });
+  console.log(`P2-3 cultist: slop 0 hostile ${hostile0} (cult ${c.baseRep('cult')}), slop 20 hostile ${c.isHostile(cu)} (cult ${c.effRep('cult')} ${c.tier('cult').name})`);
+  check(hostile0 && !c.isHostile(cu), 'P2-3 cultist hostile at slop 0, not at 20');
+  const sewer = generateLevel(1, generateWorld(1).continents[0].entrances.find(e => e.theme === 'sewer')!, 1, 0);
+  const nc = sewer.entities.filter(e => e.kind === 'cultist').length;
+  check(nc >= 1 && nc <= 3, `1-3 cultists per sewer level (got ${nc})`);
+
+  // 4. slop 60
+  const s = new Game(24); s.addSlop(60); while (s.pendingChoice) s.act({ t: 'choose', index: 0 });
+  const cityFs = Object.keys(s.rep).filter(f => f === 'crown' || f.startsWith('town:'));
+  console.log(`P2-4 slop 60: ${cityFs.map(f => `${f} ${s.effRep(f)}(${s.baseRep(f)})`).join(' ')}`);
+  check(cityFs.length > 2 && cityFs.every(f => s.effRep(f) === s.baseRep(f) - 10), 'P2-4 slop 60: towns + crown effRep = base - 10 (wary, not hunted)');
+  const guard60 = s.map.entities.find(e => e.kind === 'guard'), priest = s.map.entities.find(e => e.kind === 'priest');
+  check(!!guard60 && !s.isHostile(guard60), 'P2-4 slop 60: guards still peaceful');
+  s.addSlop(20); while (s.pendingChoice) s.act({ t: 'choose', index: 0 });
+  console.log(`P2-4b slop 80: crown ${s.effRep('crown')}, guard hostile ${s.isHostile(guard60!)}, priest hostile ${priest ? s.isHostile(priest) : 'n/a'}`);
+  check(s.isHostile(guard60!) && (!priest || !s.isHostile(priest)), 'P2-4b slop 80: guards hunt you, priests still cleanse');
+
+  // 5. attacking a townsperson
+  const a = new Game(25);
+  const tp = a.map.entities.filter(e => e.kind === 'townsfolk').find(t => a.map.entities.some(x => x.kind === 'guard' && near(x, t)))!;
+  adjacentTo(a, tp);
+  const tf = tp.faction!, town0 = a.baseRep(tf), crown0 = a.baseRep('crown');
+  const kin = a.map.entities.filter(e => near(e, tp) && (e.faction === tf || e.kind === 'guard'));
+  const calm0 = kin.every(e => !a.isHostile(e));
+  a.attack(a.player, tp);
+  const far = a.map.entities.filter(e => e.faction === tf && !near(e, tp));
+  console.log(`P2-5 attack ${tf} townsperson: ${kin.length} kin+guards within 8 provoked ${kin.filter(e => e.provoked).length}, ${tf} ${town0} -> ${a.baseRep(tf)}, crown ${crown0} -> ${a.baseRep('crown')}, far kin provoked ${far.filter(e => e.provoked).length}/${far.length}`);
+  check(calm0 && kin.some(e => e.kind === 'guard') && kin.every(e => e.provoked && a.isHostile(e)) && a.baseRep(tf) < town0 && a.baseRep('crown') < crown0 && a.met.has(tf), 'P2-5 attack provokes town + guards within 8; town and crown rep drop');
+
+  // 6. ritual
+  const r = new Game(26);
+  const npc = r.map.entities.find(e => e.kind === 'townsfolk')!; adjacentTo(r, npc);
+  const ow = r.continent.overworld, seenEnts = () => r.continent.entrances.filter(e => ow.seen[e.y * ow.w + e.x]).length;
+  const pots0 = r.inv.find(x => x.id === 'potion_red')!.qty, rep0 = r.baseRep(npc.faction!), seen0 = seenEnts();
+  r.act({ t: 'chat', dx: npc.x - r.player.x, dy: npc.y - r.player.y });
+  const opened = r.pendingChoice?.kind === 'ritual';
+  r.act({ t: 'choose', index: 0 });
+  const pots1 = r.inv.find(x => x.id === 'potion_red')?.qty ?? 0;
+  const whisper = r.messages.find(m => m.text.startsWith('They whisper'))?.text;
+  adjacentTo(r, npc);
+  r.act({ t: 'chat', dx: npc.x - r.player.x, dy: npc.y - r.player.y });
+  const again = r.pendingChoice?.kind === 'ritual' || r.ritual(npc);
+  console.log(`P2-6 ritual: choice ${opened}, red potions ${pots0} -> ${pots1}, ${npc.faction} ${rep0} -> ${r.baseRep(npc.faction!)}, entrances seen ${seen0} -> ${seenEnts()}, "${whisper}", second time ${again ? 'allowed' : 'refused'}`);
+  check(opened && pots1 === pots0 - 1 && r.baseRep(npc.faction!) === rep0 + 15 && npc.ritual === true && seenEnts() > seen0 && !!whisper && !again, 'P2-6 ritual: potion used, +15, entrance revealed, refused twice');
+  const cr = new Game(27); openSpot(cr); const cu2 = spawnNear(cr, 'cultist'); cr.addSlop(20); while (cr.pendingChoice) cr.act({ t: 'choose', index: 0 });
+  const slop0 = cr.player.slop!; cr.ritual(cu2); while (cr.pendingChoice) cr.act({ t: 'choose', index: 0 });
+  check(cr.player.slop === slop0 + 10 && cr.messages.some(m => m.text === 'You drink from the communal cup.'), 'cult ritual: +10 slop');
+
+  // 7. wanted
+  const w = new Game(28);
+  const city = w.continent.cities.find(x => !x.capital)!;
+  const guard = w.map.entities.find(e => e.kind === 'guard' && e.home === city.rect)!;
+  const folk = w.map.entities.find(e => e.kind === 'townsfolk' && e.home === city.rect)!;
+  const g0 = w.isHostile(guard);
+  w.changeRep('crown', -70);
+  console.log(`P2-7 wanted: crown ${w.baseRep('crown')} ${w.tier('crown').name}; ${city.name} guard hostile ${g0} -> ${w.isHostile(guard)}, townsperson hostile ${w.isHostile(folk)}`);
+  check(w.baseRep('crown') === -60 && !g0 && w.isHostile(guard) && !w.isHostile(folk), 'P2-7 crown -60: guards hostile in a non-capital city');
+
+  // 8. save v3 round trip + v2 -> v3 migration
+  const pr = spawnNear(r, 'rat', 0, 1); pr.hp = pr.maxHp = 99; r.attack(r.player, pr);
+  const r2 = Game.fromSave(r.toSave());
+  const e2 = (uid: number) => r2.map.entities.find(e => e.uid === uid);
+  const rtOk = JSON.stringify(r2.rep) === JSON.stringify(r.rep) && [...r2.met].join() === [...r.met].join() && e2(npc.uid)?.ritual === true && e2(pr.uid)?.provoked === true && e2(npc.uid)?.faction === npc.faction;
+  console.log(`P2-8 save v3: rep ${Object.keys(r2.rep).length} factions, met [${[...r2.met]}], ritual ${e2(npc.uid)?.ritual}, provoked ${e2(pr.uid)?.provoked} -> ${rtOk ? 'ok' : 'BAD'}`);
+  check(rtOk, 'P2-8 save v3 round trip: rep, met, ritual, provoked');
+  const v2 = JSON.parse(new Game(29).toSave()); v2.v = 2; delete v2.rep; delete v2.met;
+  let hostileGuard = -1;
+  for (const sm of v2.maps) for (const e of sm.entities) {
+    e.hostile = !['town', 'crown'].includes(CREATURES[e.kind].faction!); delete e.faction;
+    if (e.kind === 'guard' && hostileGuard < 0) { e.hostile = true; hostileGuard = e.uid; }
+  }
+  const m2 = Game.fromSave(JSON.stringify(v2)), ref = new Game(29);
+  const hg = m2.map.entities.find(e => e.uid === hostileGuard)!;
+  const v2ok = hg.provoked === true && hg.faction === 'crown' && m2.isHostile(hg) && m2.map.entities.every(e => !('hostile' in e) && e.faction === ref.map.entities.find(x => x.uid === e.uid)?.faction && (e === hg || !e.provoked)) && JSON.stringify(m2.rep) === JSON.stringify(ref.rep);
+  console.log(`P2-8a save v2->v3: hostile guard -> provoked ${hg.provoked}, ${m2.map.entities.length} entities re-factioned, rep defaults -> ${v2ok ? 'ok' : 'BAD'}`);
+  check(v2ok, 'P2-8 v2 -> v3 migration');
 }
 
 if (failures) throw new Error(`SIM FAILED: ${failures} check(s)`);

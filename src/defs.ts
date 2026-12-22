@@ -3,7 +3,7 @@
 import type { Game } from './game';
 
 export interface TileDef { name: string; glyph: string; fg: string; bg: string; walk: boolean; opaque: boolean; under?: string; }
-export interface CreatureDef { name: string; glyph: string; fg: string; hp: number; atk: number; def: number; xp: number; hostile: boolean; speed?: number; erratic?: number; slopHit?: number; }
+export interface CreatureDef { name: string; glyph: string; fg: string; hp: number; atk: number; def: number; xp: number; faction?: string; speed?: number; erratic?: number; slopHit?: number; }
 export type ItemKind = 'potion' | 'weapon' | 'armor' | 'shield' | 'gold' | 'food' | 'scroll' | 'torch' | 'misc';
 export interface ItemDef { name: string; glyph: string; fg: string; kind: ItemKind; atk?: number; def?: number; heal?: number; twoHanded?: boolean; }
 
@@ -83,27 +83,57 @@ export const TILES: Record<string, TileDef> = {
 };
 
 export const CREATURES: Record<string, CreatureDef> = {
-  player: { name: 'you', glyph: '@', fg: '#ffffff', hp: 30, atk: 3, def: 0, xp: 0, hostile: false, speed: 100 },
-  townsfolk: { name: 'townsperson', glyph: 't', fg: '#d0b090', hp: 10, atk: 1, def: 0, xp: 0, hostile: false },
-  guard: { name: 'guard', glyph: 'G', fg: '#8090ff', hp: 40, atk: 8, def: 4, xp: 0, hostile: false },
-  merchant: { name: 'merchant', glyph: 'm', fg: '#ffd040', hp: 12, atk: 1, def: 0, xp: 0, hostile: false },
-  priest: { name: 'priest', glyph: 'p', fg: '#f0f0ff', hp: 12, atk: 1, def: 0, xp: 0, hostile: false },
-  rat: { name: 'rat', glyph: 'r', fg: '#a08060', hp: 4, atk: 2, def: 0, xp: 2, hostile: true, speed: 120 },
-  giant_rat: { name: 'giant rat', glyph: 'R', fg: '#c09070', hp: 8, atk: 3, def: 0, xp: 4, hostile: true },
-  bat: { name: 'bat', glyph: 'b', fg: '#a070a0', hp: 5, atk: 2, def: 0, xp: 3, hostile: true, speed: 200, erratic: 0.5 },
-  slime: { name: 'slime', glyph: 's', fg: '#60d060', hp: 10, atk: 2, def: 1, xp: 4, hostile: true, speed: 70, slopHit: 2 },
-  green_ooze: { name: 'green ooze', glyph: 'O', fg: '#40ff40', hp: 14, atk: 4, def: 1, xp: 7, hostile: true, speed: 60, slopHit: 2 },
-  spider: { name: 'spider', glyph: 'x', fg: '#c04040', hp: 8, atk: 4, def: 0, xp: 5, hostile: true },
-  skeleton: { name: 'skeleton', glyph: 'z', fg: '#e0e0e0', hp: 12, atk: 4, def: 1, xp: 7, hostile: true },
-  zombie: { name: 'zombie', glyph: 'Z', fg: '#80a060', hp: 18, atk: 4, def: 1, xp: 8, hostile: true, speed: 60 },
-  ghoul: { name: 'ghoul', glyph: 'g', fg: '#a0c080', hp: 20, atk: 6, def: 2, xp: 12, hostile: true },
-  wraith: { name: 'wraith', glyph: 'W', fg: '#b0b0ff', hp: 22, atk: 7, def: 2, xp: 15, hostile: true },
-  goblin: { name: 'goblin', glyph: 'k', fg: '#60c040', hp: 9, atk: 3, def: 1, xp: 5, hostile: true },
-  bandit: { name: 'bandit', glyph: 'B', fg: '#d06030', hp: 14, atk: 5, def: 1, xp: 9, hostile: true },
-  wolf: { name: 'wolf', glyph: 'w', fg: '#a0a0a0', hp: 10, atk: 4, def: 0, xp: 6, hostile: true, speed: 130 },
-  cave_troll: { name: 'cave troll', glyph: 'T', fg: '#80a080', hp: 35, atk: 8, def: 3, xp: 25, hostile: true, speed: 80 },
-  axolotl_king: { name: 'Axolotl King', glyph: 'A', fg: '#ff80c0', hp: 80, atk: 10, def: 4, xp: 120, hostile: true },
+  player: { name: 'you', glyph: '@', fg: '#ffffff', hp: 30, atk: 3, def: 0, xp: 0, speed: 100 },
+  townsfolk: { name: 'townsperson', glyph: 't', fg: '#d0b090', hp: 10, atk: 1, def: 0, xp: 0, faction: 'town' },
+  guard: { name: 'guard', glyph: 'G', fg: '#8090ff', hp: 40, atk: 8, def: 4, xp: 0, faction: 'crown' },
+  merchant: { name: 'merchant', glyph: 'm', fg: '#ffd040', hp: 12, atk: 1, def: 0, xp: 0, faction: 'town' },
+  priest: { name: 'priest', glyph: 'p', fg: '#f0f0ff', hp: 12, atk: 1, def: 0, xp: 0, faction: 'town' },
+  rat: { name: 'rat', glyph: 'r', fg: '#a08060', hp: 4, atk: 2, def: 0, xp: 2, faction: 'gutter', speed: 120 },
+  giant_rat: { name: 'giant rat', glyph: 'R', fg: '#c09070', hp: 8, atk: 3, def: 0, xp: 4, faction: 'gutter' },
+  bat: { name: 'bat', glyph: 'b', fg: '#a070a0', hp: 5, atk: 2, def: 0, xp: 3, faction: 'beasts', speed: 200, erratic: 0.5 },
+  slime: { name: 'slime', glyph: 's', fg: '#60d060', hp: 10, atk: 2, def: 1, xp: 4, faction: 'gutter', speed: 70, slopHit: 2 },
+  green_ooze: { name: 'green ooze', glyph: 'O', fg: '#40ff40', hp: 14, atk: 4, def: 1, xp: 7, faction: 'gutter', speed: 60, slopHit: 2 },
+  spider: { name: 'spider', glyph: 'x', fg: '#c04040', hp: 8, atk: 4, def: 0, xp: 5, faction: 'beasts' },
+  skeleton: { name: 'skeleton', glyph: 'z', fg: '#e0e0e0', hp: 12, atk: 4, def: 1, xp: 7, faction: 'dead' },
+  zombie: { name: 'zombie', glyph: 'Z', fg: '#80a060', hp: 18, atk: 4, def: 1, xp: 8, faction: 'dead', speed: 60 },
+  ghoul: { name: 'ghoul', glyph: 'g', fg: '#a0c080', hp: 20, atk: 6, def: 2, xp: 12, faction: 'dead' },
+  wraith: { name: 'wraith', glyph: 'W', fg: '#b0b0ff', hp: 22, atk: 7, def: 2, xp: 15, faction: 'dead' },
+  goblin: { name: 'goblin', glyph: 'k', fg: '#60c040', hp: 9, atk: 3, def: 1, xp: 5, faction: 'goblins' },
+  bandit: { name: 'bandit', glyph: 'B', fg: '#d06030', hp: 14, atk: 5, def: 1, xp: 9, faction: 'bandits' },
+  wolf: { name: 'wolf', glyph: 'w', fg: '#a0a0a0', hp: 10, atk: 4, def: 0, xp: 6, faction: 'beasts', speed: 130 },
+  cave_troll: { name: 'cave troll', glyph: 'T', fg: '#80a080', hp: 35, atk: 8, def: 3, xp: 25, faction: 'beasts', speed: 80 },
+  cultist: { name: 'slop cultist', glyph: 'c', fg: '#70e050', hp: 12, atk: 4, def: 1, xp: 8, faction: 'cult', speed: 100, slopHit: 3 },
+  axolotl_king: { name: 'Axolotl King', glyph: 'A', fg: '#ff80c0', hp: 80, atk: 10, def: 4, xp: 120 },   // no faction: always hostile
 };
+
+// ---- factions + reputation (CONTRACT-v3) ----
+export interface FactionDef {
+  name: string; rep: number;          // display name ('{city}' filled in for town:<i>), starting reputation
+  kill: number;                       // rep change when the player kills a member
+  bounty?: number;                    // crown rep for killing a hostile member (crown capped at +50)
+  slop?: (slop: number) => number;    // live effRep modifier from the player's slop
+  secret?: 'entrance' | 'slop';       // what a shared potion buys
+  swapFrom?: number;                  // non-hostile members only bump-swap from this effRep (default: always)
+  lines?: string[];                   // chat lines for kinds without their own TALK lines
+}
+const shun = (s: number) => s >= 80 ? -30 : s >= 60 ? -10 : 0;   // cities shun heavy mutants: wary at 60, hunted at 80
+export const FACTIONS: Record<string, FactionDef> = {
+  town: { name: '{city} folk', rep: 10, kill: -25, slop: shun, secret: 'entrance' },   // template for town:<city index>
+  crown: { name: 'The Crown', rep: 10, kill: -25, slop: shun, secret: 'entrance' },
+  dead: { name: 'Restless Dead', rep: -100, kill: -10, bounty: 1, lines: ['rattles something about the cold.', 'stares through you with empty sockets.'] },
+  gutter: { name: 'Gutter Kin', rep: -30, kill: -10, bounty: 1, secret: 'entrance', lines: ['squeaks something about the drains.', 'burbles contentedly.', 'sniffs at your boots.'] },
+  goblins: { name: 'Deep Goblins', rep: -30, kill: -10, bounty: 1, lines: ['jabbers about shiny things deep down.', 'grins with too many teeth.'] },
+  cult: { name: 'Slop Cult', rep: -10, kill: -10, slop: s => Math.floor(s / 2), secret: 'slop', swapFrom: 25, lines: ['murmurs: "All flesh returns to the slop."', 'hums a gurgling hymn.', 'eyes your mutations approvingly.'] },
+  beasts: { name: 'Beasts', rep: -20, kill: -10, bounty: 1, lines: ['regards you warily.', 'sniffs the air.'] },
+  bandits: { name: 'Bandits', rep: -40, kill: -10, bounty: 3, lines: ['says: "Roads are dangerous. For some."', 'spits on the ground.'] },
+};
+export const factionDef = (f: string): FactionDef | undefined => FACTIONS[f.startsWith('town:') ? 'town' : f];
+/** Qud-style tiers, highest threshold first. */
+export const REP_TIERS: { name: string; min: number; color: string }[] = [
+  { name: 'Revered', min: 75, color: '#60c0ff' }, { name: 'Favored', min: 25, color: '#80e080' }, { name: 'Neutral', min: 0, color: '#c0c0c0' },
+  { name: 'Disliked', min: -49, color: '#ff9040' }, { name: 'Hated', min: -Infinity, color: '#ff4040' },
+];
+export const repTier = (n: number) => REP_TIERS.find(t => n >= t.min)!;
 
 export const ITEMS: Record<string, ItemDef> = {
   potion_red: { name: 'red potion', glyph: '!', fg: '#ff4040', kind: 'potion', heal: 20 },
@@ -161,10 +191,11 @@ export const LOOT: [string, number, number][] = [
 // ---- runtime data model (shared by world/dungeon/game) ----
 export interface Effect { id: string; turns: number; mag: number; }
 export interface Entity {
-  uid: number; kind: string; x: number; y: number; hp: number; maxHp: number; atk: number; def: number; xp: number; hostile: boolean; awake: boolean; home?: Rect;
+  uid: number; kind: string; x: number; y: number; hp: number; maxHp: number; atk: number; def: number; xp: number; awake: boolean; home?: Rect;
   effects?: Effect[];
-  faction?: string; mutations?: string[]; slop?: number; talk?: string; lore?: string;   // Qud-layer parts (only mutations/slop used yet)
-  provoked?: boolean;   // attacked by the player: overrides calming mutations
+  faction?: string; mutations?: string[]; slop?: number; talk?: string; lore?: string;   // Qud-layer parts (talk/lore unused yet)
+  provoked?: boolean;   // attacked by the player (or near a provoked kin): hostile until the player leaves the map
+  ritual?: boolean;     // already shared a potion with the player
 }
 export interface FloorItem { id: string; x: number; y: number; qty: number; }
 export interface Rect { x: number; y: number; w: number; h: number; }
@@ -211,7 +242,7 @@ export type MutationKind = 'physical' | 'mental' | 'defect';
 export interface MutationDef extends Mods {
   id: string; name: string; kind: MutationKind; desc: string; msg: string; tint?: string;
   walk?: string[];          // extra tiles the player may walk on
-  calms?: string[];         // creature kinds that stay peaceful unless provoked
+  rep?: Record<string, number>;   // faction id -> effective reputation bonus
   senses?: { kinds: string[]; range: number };   // seen through walls
   shunnedBy?: string[];     // creature kinds that refuse to talk
   shield2h?: boolean;       // shield usable with two-handed weapons
@@ -230,7 +261,7 @@ export const MUTATIONS: Record<string, MutationDef> = {
     ability: { cmd: 'fire', range: 5, cooldown: 10, effect: 'bleeding', turns: 4 } },
   night_eyes: { id: 'night_eyes', name: 'Night eyes', kind: 'physical', desc: '+3 sight underground', msg: 'Your pupils swell into black pools.', tint: '#c090ff', fovUnder: 3 },
   regrowth: { id: 'regrowth', name: 'Regrowth', kind: 'physical', desc: 'regenerate 3x faster', msg: 'Your wounds itch as they knit.', tint: '#ff9090', regenEvery: 4 },
-  rat_speech: { id: 'rat_speech', name: 'Rat speech', kind: 'mental', desc: 'rats leave you be unless attacked', msg: 'The squeaking in the walls starts to make sense.', calms: ['rat', 'giant_rat'] },
+  rat_speech: { id: 'rat_speech', name: 'Rat speech', kind: 'mental', desc: 'Gutter Kin +40 rep (rats, slimes leave you be)', msg: 'The squeaking in the walls starts to make sense.', rep: { gutter: 40 } },
   bone_sense: { id: 'bone_sense', name: 'Bone sense', kind: 'mental', desc: 'sense undead through walls (10)', msg: 'You feel the dead rattle in their graves.', senses: { kinds: UNDEAD, range: 10 } },
   dread: { id: 'dread', name: 'Dread', kind: 'mental', desc: 'adjacent foes may become confused', msg: 'An aura of dread seeps from you.',
     onTurn: g => { for (const e of g.adjacentFoes()) if (g.roll(0.25)) g.addEffect(e, 'confused', 2); } },

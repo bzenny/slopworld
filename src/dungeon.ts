@@ -109,6 +109,7 @@ function build(ent: Entrance, depth: number, continentId: number): GameMap {
   const takeSpot = () => { const k = int(0, free.length - 1); const i = free[k]; free.splice(k, 1); return [i % W, (i / W) | 0] as [number, number]; };
   const nMon = Math.min(free.length >> 2, (ent.big ? 12 : 6) + depth * 3);
   for (let n = 0; n < nMon && free.length; n++) { const [x, y] = takeSpot(); m.entities.push(makeCreature(weighted(SPAWNS[theme], depth), x, y, depth)); }
+  if (theme === 'sewer') for (let n = int(1, 3); n > 0 && free.length; n--) { const [x, y] = takeSpot(); m.entities.push(makeCreature('cultist', x, y, depth)); }
   if (theme === 'cave' && ent.big && depth === MAX_DEPTH) {
     const [bx, by] = [far % W, (far / W) | 0];
     m.entities.push(makeCreature('axolotl_king', bx, by, 1));

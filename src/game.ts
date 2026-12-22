@@ -1,6 +1,6 @@
 // Game state + turn loop (player acts, then monsters act). No DOM: the sim drives this headless.
 import * as ROT from 'rot-js';
-import { CREATURES, EFFECTS, Effect, Entity, GameMap, ITEMS, LOOT, Mods, MUTATIONS, MutationDef, opaque, SLOP_DEAL_FROM, SLOP_THRESHOLDS, THEME, TILE_SLOP, TILES, walkable, World } from './defs';
+import { CREATURES, EFFECTS, Effect, Entity, factionDef, FACTIONS, GameMap, ITEMS, LOOT, Mods, MUTATIONS, MutationDef, opaque, SLOP_DEAL_FROM, repTier, SLOP_THRESHOLDS, THEME, TILE_SLOP, TILES, walkable, World } from './defs';
 import { generateLevel, levelId, MAX_DEPTH } from './dungeon';
 import { chance, DIRS8, int, RNG, weighted } from './rng';
 import { generateWorld } from './world';
@@ -9,10 +9,12 @@ export type Cmd =
   | { t: 'move'; dx: number; dy: number } | { t: 'wait' } | { t: 'down' } | { t: 'up' }
   | { t: 'pickup' } | { t: 'use'; index: number }
   | { t: 'fire'; dx: number; dy: number }        // acid spit (needs the mutation)
+  | { t: 'chat'; dx: number; dy: number }        // talk to an adjacent non-hostile creature
   | { t: 'choose'; index: number };              // resolve pendingChoice (cleanse: 0 = yes, 1 = no)
 
 export interface MutationOffer { ids: string[]; deal: boolean; }
-export type Choice = { kind: 'mutation'; threshold: number; options: MutationOffer[] } | { kind: 'cleanse'; cost: number };
+export type Choice = { kind: 'mutation'; threshold: number; options: MutationOffer[] } | { kind: 'cleanse'; cost: number }
+  | { kind: 'ritual'; uid: number; who: string };   // share a potion (0 = yes, 1 = no)
 type Actor = { ent: Entity; getSpeed: () => number };
 
 export interface InvItem { id: string; qty: number; }
@@ -38,6 +40,9 @@ export class Game {
   choices: Choice[] = [];                     // queued overlays; game time pauses while any is open
   cooldowns: Record<string, number> = {};     // ability id -> turns left
   lastAte = 0;
+  rep: Record<string, number> = {};          // base reputation per faction id (effRep adds live modifiers)
+  met = new Set<string>();                    // factions killed, chatted with or provoked
+  private tiers: Record<string, string> = {}; // last logged tier per faction
   private sched = new ROT.Scheduler.Speed<Actor>();
   private schedMap: GameMap | null = null;
   private actors = new Map<Entity, Actor>();
@@ -50,11 +55,14 @@ export class Game {
     this.maps.set(this.map.id, this.map);
     const cap = cont.cities.find(c => c.capital)!;
     const pd = CREATURES.player;
-    this.player = { uid: 0, kind: 'player', x: cap.center[0], y: cap.center[1], hp: pd.hp, maxHp: pd.hp, atk: pd.atk, def: pd.def, xp: 0, hostile: false, awake: true, effects: [], mutations: [], slop: 0 };
+    this.player = { uid: 0, kind: 'player', x: cap.center[0], y: cap.center[1], hp: pd.hp, maxHp: pd.hp, atk: pd.atk, def: pd.def, xp: 0, awake: true, effects: [], mutations: [], slop: 0 };
+    for (const f of Object.keys(FACTIONS)) if (f !== 'town') this.rep[f] = FACTIONS[f].rep;
+    cont.cities.forEach((_, i) => { this.rep[`town:${i}`] = FACTIONS.town.rep; });
     this.inv.push({ id: 'dagger', qty: 1 }, { id: 'leather_armor', qty: 1 }, { id: 'potion_red', qty: 2 }, { id: 'torch', qty: 1 });
     this.weapon = 'dagger'; this.armor = 'leather_armor';
     this.log(`Welcome to SlopWorld. You stand in ${cap.name}, capital of ${cont.name}.`, '#ffd060');
     this.log('Sewers lie beneath the grates, catacombs below the church. Press ? for help.', '#c0c0c0');
+    this.checkTiers(true);
     this.computeFov();
   }
 
@@ -113,7 +121,46 @@ export class Game {
   }
   roll(p: number) { return chance(p); }
   The(e: Entity) { const n = CREATURES[e.kind]?.name ?? e.kind; return `The ${n}`; }
-  isHostile(e: Entity) { return e.hostile && !(this.muts().some(m => m.calms?.includes(e.kind)) && !e.provoked); }
+  isHostile(e: Entity) { return e !== this.player && (!e.faction || !!e.provoked || (e.kind !== 'priest' && this.effRep(e.faction) < 0)); }   // no faction (boss): always
+
+  // ---- reputation: base in `rep`, effRep adds mutation + slop modifiers live ----
+  baseRep(f: string) { return this.rep[f] ?? factionDef(f)?.rep ?? 0; }
+  effRep(f: string): number {
+    let n = this.baseRep(f);
+    for (const m of this.muts()) n += m.rep?.[f] ?? 0;
+    return n + (factionDef(f)?.slop?.(this.player.slop ?? 0) ?? 0);
+  }
+  tier(f: string) { return repTier(this.effRep(f)); }
+  factionName(f: string): string {
+    const n = factionDef(f)?.name ?? f;
+    return f.startsWith('town:') ? n.replace('{city}', this.continent.cities[+f.slice(5)]?.name ?? 'Town') : n;
+  }
+  /** Change base rep (clamped to -100..100). Gains never push past `cap`. */
+  changeRep(f: string, n: number, cap = 100) {
+    const b = this.baseRep(f);
+    this.rep[f] = Math.max(-100, Math.min(100, n > 0 ? Math.max(b, Math.min(cap, b + n)) : b + n));
+    this.checkTiers();
+  }
+  /** Logs every faction whose tier changed since the last call. */
+  private checkTiers(quiet = false) {
+    for (const f of Object.keys(this.rep)) {
+      const t = this.tier(f);
+      if (!quiet && this.met.has(f) && this.tiers[f] && this.tiers[f] !== t.name) { const n = this.factionName(f); this.log(`${n.startsWith('The ') ? n : 'The ' + n} now regard you as ${t.name}.`, t.color); }
+      this.tiers[f] = t.name;
+    }
+  }
+  /** First attack on a non-hostile creature: its faction (and, for town folk, nearby guards) turns on you. */
+  private provoke(d: Entity) {
+    const f = d.faction, wasHostile = this.isHostile(d);
+    d.provoked = true;
+    if (!f || wasHostile) return;
+    const town = f.startsWith('town:');
+    this.met.add(f);
+    for (const e of this.map.entities) if (Math.max(Math.abs(e.x - d.x), Math.abs(e.y - d.y)) <= 8 && (e.faction === f || (town && e.faction === 'crown'))) e.provoked = true;
+    this.log(`You have angered the ${this.factionName(f).replace(/^The /, '')}!`, '#ff9040');
+    this.changeRep(f, -5);
+    if (town) this.changeRep('crown', -5);   // the Crown keeps the peace in the cities
+  }
   adjacentFoes(): Entity[] {
     const p = this.player;
     return this.map.entities.filter(e => e.hp > 0 && this.isHostile(e) && Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) === 1);
@@ -135,6 +182,7 @@ export class Game {
       if (options.length) { this.choices.push({ kind: 'mutation', threshold: t, options }); this.log(`The slop in you reaches ${t}%. You feel yourself changing...`, '#8fdc5a'); }
       else this.log('The slop churns, but there is nothing left in you to change.', '#8fdc5a');
     }
+    this.checkTiers();
   }
   private mutationOffers(threshold: number): MutationOffer[] {
     const owned = new Set(this.player.mutations);
@@ -155,6 +203,7 @@ export class Game {
     (this.player.mutations ??= []).push(id);
     d.apply?.(this);
     this.log(d.msg, '#8fdc5a');
+    this.checkTiers();
   }
   private resolveChoice(index: number) {
     const c = this.choices[0]; if (!c) return;
@@ -165,6 +214,12 @@ export class Game {
       return;
     }
     this.choices.shift();
+    if (c.kind === 'ritual') {
+      const e = this.map.entities.find(x => x.uid === c.uid && x.hp > 0);
+      if (index !== 0) this.log('You keep your potions to yourself.', '#a0a0a0');
+      else if (e) this.ritual(e);
+      return;
+    }
     if (index !== 0) { this.log('The priest shrugs. "The offer stands."', '#a0a0c0'); return; }
     if (this.gold < c.cost) { this.log(`"Purity costs ${c.cost} gold, child." You cannot afford it.`, '#ff8080'); return; }
     const p = this.player, crossed = Math.floor((p.slop ?? 0) / 20);
@@ -189,8 +244,7 @@ export class Game {
       const e = this.entityAt(x, y);
       if (e) {
         this.fx.push(y * this.map.w + x);
-        e.provoked = true; if (!e.home) e.awake = true;
-        if (CREATURES[e.kind] && !CREATURES[e.kind].hostile) e.hostile = true;
+        this.provoke(e); if (!e.home) e.awake = true;
         this.log(`Your acid splashes ${this.The(e).toLowerCase()}!`, '#d0ff40');
         this.addEffect(e, ab.effect, ab.turns);
         this.hurt(e, this.level + 2, 'acid');
@@ -201,6 +255,49 @@ export class Game {
     this.fx.push(y * this.map.w + x);
     this.log('Your acid spatters harmlessly.', '#a0c040');
     return true;
+  }
+
+  /** Talk to an adjacent creature (`c` + direction). Costs a turn only if someone answers. */
+  private chat(dx: number, dy: number): boolean {
+    const e = this.entityAt(this.player.x + dx, this.player.y + dy);
+    if (!e || !e.faction || this.isHostile(e)) { this.log('No one to talk to.', '#808080'); return false; }
+    const f = e.faction, t = this.tier(f), name = CREATURES[e.kind].name;
+    this.met.add(f);
+    const shunned = this.muts().some(m => m.shunnedBy?.includes(e.kind));
+    this.log(`The ${name} ${shunned ? 'holds their nose and turns away.' : pickLine(e)} (${this.factionName(f)}: ${t.name})`, shunned ? '#a0a080' : '#a0a0c0');
+    if (!shunned && !e.ritual && this.inv.some(s => ITEMS[s.id].kind === 'potion')) {
+      this.choices.push({ kind: 'ritual', uid: e.uid, who: name });
+      this.log(`The ${name} eyes your potions. Share one? (y/n)`, '#c0a0ff');
+    }
+    return true;
+  }
+  /** Slop ritual: share a potion (red first) for +15 rep and the faction's secret. False if refused. */
+  ritual(e: Entity): boolean {
+    const k = ['potion_red', 'potion_green'].map(id => this.inv.findIndex(s => s.id === id)).find(i => i >= 0);
+    if (!e.faction || e.ritual || k === undefined) return false;
+    const slot = this.inv[k], f = e.faction, name = CREATURES[e.kind].name;
+    if (--slot.qty <= 0) this.inv.splice(k, 1);
+    e.ritual = true; this.met.add(f);
+    this.log(`You share a ${ITEMS[slot.id].name} with the ${name}.`, '#c0a0ff');
+    this.changeRep(f, 15);
+    const secret = factionDef(f)?.secret;
+    if (secret === 'slop') { this.log('You drink from the communal cup.', '#8fdc5a'); this.addSlop(10); }
+    else if (secret === 'entrance') this.revealEntrance();
+    return true;
+  }
+  /** Mark the nearest unvisited entrance on the overworld (unseen ones first) and say where it lies. */
+  private revealEntrance() {
+    const ow = this.continent.overworld;
+    let px = this.player.x, py = this.player.y;
+    if (this.map !== ow) { const root = this.maps.get(this.map.id.split(':')[0] + ':1'); if (root?.exitUp) { px = root.exitUp.x; py = root.exitUp.y; } }
+    const cand = this.continent.entrances.filter(e => !this.maps.has(levelId(e.id, 1)));
+    const pool = cand.some(e => !ow.seen[e.y * ow.w + e.x]) ? cand.filter(e => !ow.seen[e.y * ow.w + e.x]) : cand;
+    const ent = pool.sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py))[0];
+    if (!ent) { this.log('They have no secrets you do not already know.', '#a0a0a0'); return; }
+    for (let y = ent.y - 1; y <= ent.y + 1; y++) for (let x = ent.x - 1; x <= ent.x + 1; x++) if (x >= 0 && y >= 0 && x < ow.w && y < ow.h) ow.seen[y * ow.w + x] = 1;
+    const dx = ent.x - px, dy = ent.y - py, d = Math.hypot(dx, dy);
+    const dir = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8];
+    this.log(`They whisper of the ${ent.name}, ${d < 25 ? 'close by' : d < 60 ? 'some way' : 'far'} to the ${dir}.`, '#ffd060');
   }
 
   get xpNext() { return 15 * this.level + 5 * this.level * this.level; }
@@ -232,7 +329,7 @@ export class Game {
   /** Returns true if the command consumed a turn. */
   act(cmd: Cmd): boolean {
     if (this.dead) return false;
-    if (cmd.t === 'choose') { this.resolveChoice(cmd.index); return false; }
+    if (cmd.t === 'choose') { this.resolveChoice(cmd.index); this.checkTiers(); return false; }
     if (this.choices.length) return false;   // overlay open: time is paused
     this.fx = [];
     let took = false;
@@ -243,6 +340,7 @@ export class Game {
         took = this.tryMove(dx, dy); break;
       }
       case 'fire': took = this.fire(cmd.dx, cmd.dy); break;
+      case 'chat': took = this.chat(cmd.dx, cmd.dy); break;
       case 'wait': took = true; break;
       case 'down': took = this.descend(); break;
       case 'up': took = this.ascend(); break;
@@ -250,6 +348,7 @@ export class Game {
       case 'use': took = this.useItem(cmd.index); break;
     }
     if (took) this.endTurn();
+    this.checkTiers();
     return took;
   }
 
@@ -282,10 +381,12 @@ export class Game {
         this.log(`The priest offers a cleansing rite for ${10 * p.slop!} gold. (y/n)`, '#f0f0ff');
         return false;
       }
-      // peaceful (or calmed): swap places
+      const swapFrom = target.faction ? factionDef(target.faction)?.swapFrom : undefined;
+      if (swapFrom !== undefined && this.effRep(target.faction!) < swapFrom) { this.log(`The ${CREATURES[target.kind].name} does not make way for you.`, '#a0a0a0'); return false; }
+      // peaceful: swap places
       target.x = p.x; target.y = p.y; p.x = nx; p.y = ny;
       if (this.muts().some(m => m.shunnedBy?.includes(target.kind))) this.log(`The ${CREATURES[target.kind].name} holds their nose and turns away.`, '#a0a080');
-      else if (chance(0.3)) this.log(`The ${CREATURES[target.kind].name} ${pickLine(target.kind)}`, '#a0a0c0');
+      else if (chance(0.3)) this.log(`The ${CREATURES[target.kind].name} ${pickLine(target)}`, '#a0a0c0');
       return true;
     }
     const t = this.tileAt(nx, ny);
@@ -321,10 +422,10 @@ export class Game {
     const dDef = d === this.player ? this.def : d.def;
     const an = a === this.player ? 'You' : `The ${CREATURES[a.kind].name}`;
     const dn = d === this.player ? 'you' : `the ${CREATURES[d.kind].name}`;
+    if (a === this.player) this.provoke(d);
     if (!chance(0.85)) { this.log(`${an} miss${a === this.player ? '' : 'es'} ${dn}.`, '#808080'); return; }
     const dmg = Math.max(1, int(Math.ceil(aAtk / 2), aAtk) - Math.floor(dDef / 2) - int(0, Math.ceil(dDef / 2)));
     d.hp -= dmg;
-    if (a === this.player) d.provoked = true;
     this.fx.push(d.y * this.map.w + d.x);
     if (chance(0.3)) this.decal(d.x, d.y, 'blood');
     this.log(`${an} hit${a === this.player ? '' : 's'} ${dn} for ${dmg}.`, a === this.player ? '#e0e0e0' : '#ff8080');
@@ -336,11 +437,19 @@ export class Game {
   }
 
   private kill(d: Entity) {
+    const f = d.faction, wasHostile = this.isHostile(d);
     this.log(`${CREATURES[d.kind].name[0].toUpperCase() + CREATURES[d.kind].name.slice(1)} dies!`, '#ffa040');
     this.map.entities = this.map.entities.filter(e => e !== d);
     const act = this.actors.get(d); if (act) { this.sched.remove(act); this.actors.delete(d); }
     this.decal(d.x, d.y, BONY.has(d.kind) ? 'bones' : SPLAT.has(d.kind) ? 'blood' : 'corpse');
     this.kills++;
+    if (f) {   // reputation: the victim's kin, the Crown for town folk, a bounty for hostile wild things
+      this.met.add(f);
+      const fd = factionDef(f), town = f.startsWith('town:');
+      this.changeRep(f, fd?.kill ?? -10);
+      if (town) this.changeRep('crown', -20);
+      else if (wasHostile && fd?.bounty) this.changeRep('crown', fd.bounty, 50);
+    }
     if (chance(0.25)) this.map.items.push({ id: chance(0.5) ? 'gold' : weighted(LOOT, Math.max(1, this.map.depth)), x: d.x, y: d.y, qty: int(2, 8) });
     if (d.kind === 'axolotl_king') this.log('The Axolotl King is slain! The caves fall silent.', '#ff80c0');
     this.gainXp(d.xp);
@@ -363,13 +472,13 @@ export class Game {
   // ---- save / load: the world regenerates from the seed; only changed state is stored ----
   toSave(): string {
     const maps = [...this.maps.values()].map(m => ({ id: m.id, tiles: packTiles(m.tiles), seen: packBits(m.seen), entities: m.entities, items: m.items, decals: m.decals, exitUp: m.exitUp }));
-    const { seed, level, xp, gold, turn, inv, weapon, armor, shield, torchTurns, kills, player, choices, cooldowns, lastAte } = this;
-    return JSON.stringify({ v: 2, seed, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, torchTurns, kills, choices, cooldowns, lastAte, messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|No sprite atlas)/.test(m.text)).slice(-30), maps });
+    const { seed, level, xp, gold, turn, inv, weapon, armor, shield, torchTurns, kills, player, choices, cooldowns, lastAte, rep } = this;
+    return JSON.stringify({ v: 3, seed, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|No sprite atlas)/.test(m.text)).slice(-30), maps });
   }
 
   static fromSave(json: string): Game {
     const s = JSON.parse(json);
-    if (s.v !== 1 && s.v !== 2) throw new Error('unknown save version');
+    if (![1, 2, 3].includes(s.v)) throw new Error('unknown save version');
     const g = new Game(s.seed);
     for (const sm of s.maps) {
       const [entId, depth] = sm.id.split(':');
@@ -377,12 +486,21 @@ export class Game {
       const tiles = s.v === 1 ? sm.tiles : unpackTiles(sm.tiles);
       const seen = s.v === 1 ? Uint8Array.from(sm.seen) : unpackBits(sm.seen, tiles.length);
       Object.assign(m, { tiles, seen, entities: sm.entities, items: sm.items, decals: sm.decals, exitUp: sm.exitUp });
+      if (s.v < 3) for (const e of m.entities as (Entity & { hostile?: boolean })[]) {   // v2 migration: hostile flag -> faction + provoked
+        const f = CREATURES[e.kind]?.faction;
+        if (f === 'town') { const ci = g.continent.cities.findIndex(c => e.home && c.rect.x === e.home.x && c.rect.y === e.home.y); e.faction = `town:${Math.max(0, ci)}`; }
+        else if (f) e.faction = f;
+        if (e.hostile && (f === 'town' || f === 'crown')) e.provoked = true;
+        delete e.hostile;
+      }
     }
+    if (s.v >= 3) { Object.assign(g.rep, s.rep); g.met = new Set(s.met ?? []); }
     for (const k of ['player', 'level', 'xp', 'gold', 'turn', 'inv', 'weapon', 'armor', 'shield', 'torchTurns', 'kills', 'messages', 'choices', 'cooldowns', 'lastAte'] as const) if (s[k] !== undefined) (g as any)[k] = s[k];
     const p = g.player;
-    p.effects ??= []; p.mutations ??= []; p.slop ??= 0;
+    p.effects ??= []; p.mutations ??= []; p.slop ??= 0; delete (p as any).hostile;
     if (s.v === 1 && s.poison > 0) p.effects.push({ id: 'poisoned', turns: s.poison, mag: 1 });   // v1 migration
     g.map = g.maps.get(s.mapId)!;
+    g.checkTiers(true);
     g.log('Game loaded.', '#80c0ff');
     g.computeFov();
     return g;
@@ -401,6 +519,7 @@ export class Game {
   }
 
   private moveTo(m: GameMap, x: number, y: number) {
+    for (const e of [...this.map.entities, ...m.entities]) delete e.provoked;   // provocation lasts until you leave the map
     this.map = m; this.player.x = x; this.player.y = y;
     // nudge anything standing on the arrival tile
     const e = this.entityAt(x, y);
@@ -562,7 +681,7 @@ const LINES: Record<string, string[]> = {
   merchant: ['says: "Finest slop in the land!"', 'says: "Come back when you have gold."'],
   priest: ['says: "The crypt stairs lead to the catacombs. Go with care."', 'blesses you.'],
 };
-function pickLine(kind: string) { const l = LINES[kind] ?? ['ignores you.']; return l[int(0, l.length - 1)]; }
+function pickLine(e: Entity) { const l = LINES[e.kind] ?? (e.faction && factionDef(e.faction)?.lines) ?? ['ignores you.']; return l[int(0, l.length - 1)]; }
 
 // ---- compact save helpers: palette + base64 index string; seen as a base64 bitset ----
 function b64(bytes: Uint8Array): string { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); }

@@ -30,7 +30,7 @@ const MOVES: Record<string, [number, number]> = {
   Home: [-1, -1], PageUp: [1, -1], End: [-1, 1], PageDown: [1, 1],
 };
 
-let aiming = false;
+let aiming: null | 'fire' | 'chat' = null;   // waiting for a direction
 addEventListener('keydown', ev => {
   const key = ev.key, code = ev.code;
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -41,20 +41,20 @@ addEventListener('keydown', ev => {
   if (game.pendingChoice) {   // mutation / cleanse overlay: game time paused until resolved
     const ch = game.pendingChoice;
     if (ch.kind === 'mutation' && /^[a-c]$/.test(key)) game.act({ t: 'choose', index: key.charCodeAt(0) - 97 });
-    else if (ch.kind === 'cleanse' && (key === 'y' || key === 'n' || key === 'Escape')) game.act({ t: 'choose', index: key === 'y' ? 0 : 1 });
+    else if (ch.kind !== 'mutation' && (key === 'y' || key === 'n' || key === 'Escape')) game.act({ t: 'choose', index: key === 'y' ? 0 : 1 });
     ev.preventDefault(); r.draw(game); return;
   }
-  if (aiming) {   // acid spit: next movement key gives the direction
+  if (aiming) {   // acid spit / chat: next movement key gives the direction
     const mv = code.startsWith('Numpad') && MOVES[code] ? MOVES[code] : MOVES[key];
     if (mv || key === 'Escape') {
-      aiming = false; r.hint = null;
-      if (mv && game.act({ t: 'fire', dx: mv[0], dy: mv[1] })) { r.fxFrame = r.frame; if (game.dead) save(); }
+      const t = aiming; aiming = null; r.hint = null;
+      if (mv && game.act({ t, dx: mv[0], dy: mv[1] })) { r.fxFrame = r.frame; if (game.dead) save(); }
     }
     ev.preventDefault(); r.draw(game); return;
   }
   if (r.overlay) {
     if (r.overlay === 'inv' && /^[a-z]$/.test(key)) { game.act({ t: 'use', index: key.charCodeAt(0) - 97 }); r.overlay = null; }
-    else if (key === 'Escape' || key === r.overlay[0] || key === '?' || key === 'i' || key === 'm') r.overlay = null;
+    else if (key === 'Escape' || key === r.overlay[0] || key === '?' || key === 'i' || key === 'm' || key === 'v') r.overlay = null;
     ev.preventDefault(); r.draw(game); return;
   }
   let cmd: Cmd | null = null;
@@ -68,8 +68,10 @@ addEventListener('keydown', ev => {
     const m = game.muts().find(x => x.ability?.cmd === 'fire');
     if (!m) game.log('You have nothing to fire.', '#808080');
     else if ((game.cooldowns[m.id] ?? 0) > 0) game.log(`${m.name} needs ${game.cooldowns[m.id]} more turns.`, '#808080');
-    else { aiming = true; r.hint = `${m.name}: which direction? (Esc cancels)`; }
+    else { aiming = 'fire'; r.hint = `${m.name}: which direction? (Esc cancels)`; }
   }
+  else if (key === 'c') { aiming = 'chat'; r.hint = 'Chat: which direction? (Esc cancels)'; }
+  else if (key === 'v') r.overlay = 'rep';
   else if (key === 'i') r.overlay = 'inv';
   else if (key === 'm') r.overlay = 'map';
   else if (key === '?') r.overlay = 'help';

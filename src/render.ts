@@ -55,7 +55,7 @@ export async function loadAtlas(): Promise<number> {
   } catch { return 0; }
 }
 
-export type Overlay = null | 'inv' | 'help' | 'map';
+export type Overlay = null | 'inv' | 'help' | 'map' | 'rep';
 
 export class Renderer {
   ctx: CanvasRenderingContext2D;
@@ -136,7 +136,7 @@ export class Renderer {
     for (const e of m.entities) if (!vis(e.x, e.y) && g.senses(e)) { c.globalAlpha = 0.5; this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL); c.globalAlpha = 1; }
     for (const e of m.entities) if (vis(e.x, e.y)) {
       this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL, m.tiles[e.y * m.w + e.x]);
-      if (e.hostile && e.hp < e.maxHp) { c.fillStyle = '#400'; c.fillRect((e.x - cx) * CELL + 2, (e.y - cy) * CELL, CELL - 4, 3); c.fillStyle = '#f33'; c.fillRect((e.x - cx) * CELL + 2, (e.y - cy) * CELL, (CELL - 4) * e.hp / e.maxHp, 3); }
+      if (g.isHostile(e) && e.hp < e.maxHp) { c.fillStyle = '#400'; c.fillRect((e.x - cx) * CELL + 2, (e.y - cy) * CELL, CELL - 4, 3); c.fillStyle = '#f33'; c.fillRect((e.x - cx) * CELL + 2, (e.y - cy) * CELL, (CELL - 4) * e.hp / e.maxHp, 3); }
     }
     if (!g.dead) this.thing('player', (p.x - cx) * CELL, (p.y - cy) * CELL, m.tiles[p.y * m.w + p.x], g.playerTint());
     if (this.frame === this.fxFrame) { c.globalAlpha = 0.7; for (const i of g.fx) this.thing('fx_hit', (i % m.w - cx) * CELL, (((i / m.w) | 0) - cy) * CELL); c.globalAlpha = 1; }
@@ -146,6 +146,7 @@ export class Renderer {
     if (this.overlay === 'inv') this.inventory(g);
     if (this.overlay === 'help') this.help();
     if (this.overlay === 'map') this.minimap(g);
+    if (this.overlay === 'rep') this.reputation(g);
     if (this.hint) { c.fillStyle = 'rgba(0,0,0,0.75)'; c.fillRect(0, 0, viewW, 26); this.text(this.hint, viewW / 2, 6, '#d0ff40', 15, 'center'); }
     if (g.pendingChoice) this.choice(g);
     if (g.dead) this.death(g);
@@ -171,6 +172,7 @@ export class Renderer {
     line(`Gold ${g.gold}`, '#ffd700');
     line(`Slop ${p.slop ?? 0}%`, '#8fdc5a', 12);
     c.fillStyle = '#132a10'; c.fillRect(x, y - 4, SIDEBAR - 30, 6); c.fillStyle = '#8fdc5a'; c.fillRect(x, y - 4, (SIDEBAR - 30) * (p.slop ?? 0) / 100, 6); y += 8;
+    for (const f of [...g.met].sort((a, b) => Math.abs(g.effRep(b)) - Math.abs(g.effRep(a))).slice(0, 3)) { const t = g.tier(f); line(`${g.factionName(f)}  ${t.name}`, t.color, 12); }
     for (const f of p.effects ?? []) line(`${EFFECTS[f.id]?.name ?? f.id} (${f.turns})`, EFFECTS[f.id]?.color ?? '#ddd', 12);
     for (const id of p.mutations ?? []) {
       const d = MUTATIONS[id]; const cd = g.cooldowns[id] ?? 0;
@@ -231,6 +233,8 @@ export class Renderer {
       'Inventory: i, then a letter to quaff / wield / wear / read',
       'World map: m        Sprites/glyphs: t        Help: ?',
       'Fire (acid spit mutation): f, then a direction',
+      'Chat: c, then a direction (share a potion for a secret)',
+      'Reputation: v   (factions you have met, by tier)',
       '',
       'SLOP: sludge, slimes and cave mushrooms fill your slop meter.',
       'Every 20% you mutate: pick one of three (a/b/c). From 40%',
@@ -247,6 +251,12 @@ export class Renderer {
 
   private choice(g: Game) {
     const ch = g.pendingChoice!;
+    if (ch.kind === 'ritual') {
+      const [x, y] = this.panel(460, 130, 'Slop ritual');
+      this.text(`Share a potion with the ${ch.who}?`, x + 230, y + 50, '#ddd', 14, 'center');
+      this.text('y = share      n = decline', x + 230, y + 90, '#8fdc5a', 15, 'center');
+      return;
+    }
     if (ch.kind === 'cleanse') {
       const [x, y] = this.panel(460, 150, 'Cleansing rite');
       this.text(`Pay ${ch.cost} gold (you have ${g.gold}) to purge slop`, x + 230, y + 48, '#ddd', 14, 'center');
@@ -268,6 +278,18 @@ export class Renderer {
         py += 38;
       }
       py += 14;
+    });
+  }
+
+  private reputation(g: Game) {
+    const fs = [...g.met].sort((a, b) => g.effRep(b) - g.effRep(a));
+    const [x, y] = this.panel(460, 70 + Math.max(1, fs.length) * 22, 'Reputation  (v / Esc to close)');
+    if (!fs.length) this.text('You have met no one yet.', x + 20, y + 46, '#888');
+    fs.forEach((f, k) => {
+      const t = g.tier(f), eff = g.effRep(f), base = g.baseRep(f), py = y + 46 + k * 22;
+      this.text(g.factionName(f), x + 20, py, '#ddd', 15);
+      this.text(t.name, x + 260, py, t.color, 15);
+      this.text(`${eff}${eff !== base ? ` (${base})` : ''}`, x + 440, py, '#999', 14, 'right');
     });
   }
 
