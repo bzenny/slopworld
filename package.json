@@ -1,0 +1,20 @@
+{
+  "name": "slopworld",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5317",
+    "build": "tsc --noEmit && vite build",
+    "check": "tsc --noEmit",
+    "sim": "tsx tools/sim.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  },
+  "dependencies": {
+    "rot-js": "^2.2.1"
+  }
+}

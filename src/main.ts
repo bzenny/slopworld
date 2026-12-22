@@ -1,0 +1,71 @@
+// Boot + input. Seed from ?seed=N (random otherwise, written back to the URL so it is reproducible).
+import { Cmd, Game } from './game';
+import { loadAtlas, Renderer } from './render';
+
+const params = new URLSearchParams(location.search);
+const SAVE_KEY = 'slopworld_save';
+const saved = localStorage.getItem(SAVE_KEY);
+let savedSeed = 0;
+try { savedSeed = saved ? JSON.parse(saved).seed : 0; } catch { localStorage.removeItem(SAVE_KEY); }
+let seed = Number(params.get('seed'));
+if (!Number.isFinite(seed) || seed <= 0) {
+  seed = savedSeed || Math.floor(Math.random() * 1e9) + 1;   // no seed in URL: continue the saved run
+  history.replaceState(null, '', `?seed=${seed}`);
+}
+
+const canvas = document.getElementById('game') as HTMLCanvasElement;
+const r = new Renderer(canvas);
+let game: Game;
+try { game = saved && savedSeed === seed ? Game.fromSave(saved) : new Game(seed); }
+catch { localStorage.removeItem(SAVE_KEY); game = new Game(seed); }
+const save = () => { if (game.dead) localStorage.removeItem(SAVE_KEY); else localStorage.setItem(SAVE_KEY, game.toSave()); };
+addEventListener('beforeunload', save);
+(window as any).game = game; // handy for play-testing in the console
+
+const MOVES: Record<string, [number, number]> = {
+  ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+  w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0],
+  k: [0, -1], j: [0, 1], h: [-1, 0], l: [1, 0], y: [-1, -1], u: [1, -1], b: [-1, 1], n: [1, 1],
+  Numpad8: [0, -1], Numpad2: [0, 1], Numpad4: [-1, 0], Numpad6: [1, 0], Numpad7: [-1, -1], Numpad9: [1, -1], Numpad1: [-1, 1], Numpad3: [1, 1],
+  Home: [-1, -1], PageUp: [1, -1], End: [-1, 1], PageDown: [1, 1],
+};
+
+addEventListener('keydown', ev => {
+  const key = ev.key, code = ev.code;
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (game.dead) {
+    if (key === 'Enter') localStorage.removeItem(SAVE_KEY), location.search = `?seed=${Math.floor(Math.random() * 1e9) + 1}`;
+    return;
+  }
+  if (r.overlay) {
+    if (r.overlay === 'inv' && /^[a-z]$/.test(key)) { game.act({ t: 'use', index: key.charCodeAt(0) - 97 }); r.overlay = null; }
+    else if (key === 'Escape' || key === r.overlay[0] || key === '?' || key === 'i' || key === 'm') r.overlay = null;
+    ev.preventDefault(); r.draw(game); return;
+  }
+  let cmd: Cmd | null = null;
+  const mv = code.startsWith('Numpad') && MOVES[code] ? MOVES[code] : MOVES[key];
+  if (mv) cmd = { t: 'move', dx: mv[0], dy: mv[1] };
+  else if (key === '.' || code === 'Numpad5' || key === 'Clear') cmd = { t: 'wait' };
+  else if (key === '>') cmd = { t: 'down' };
+  else if (key === '<') cmd = { t: 'up' };
+  else if (key === 'g' || key === ',') cmd = { t: 'pickup' };
+  else if (key === 'i') r.overlay = 'inv';
+  else if (key === 'm') r.overlay = 'map';
+  else if (key === '?') r.overlay = 'help';
+  else if (key === 't') r.useSprites = !r.useSprites;
+  else return;
+  ev.preventDefault();
+  if (cmd) {
+    const before = game.map;
+    if (game.act(cmd)) {
+      r.fxFrame = r.frame;
+      if (game.dead || game.map !== before || game.turn % 25 === 0) save();
+    }
+  }
+  r.draw(game);
+});
+
+addEventListener('resize', () => r.draw(game));
+setInterval(() => { r.frame++; r.draw(game); }, 500);
+r.draw(game);
+loadAtlas().then(n => { game.log(n ? `Loaded ${n} sprites. (t toggles glyphs)` : 'No sprite atlas found: using glyphs.', '#777'); r.draw(game); });

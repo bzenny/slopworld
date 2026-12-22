@@ -1,0 +1,961 @@
+{
+ "tileSize": 16,
+ "sheets": {
+  "dawn_objects_floor": "assets/sheets/dawnlike/Objects/Floor.png",
+  "dawn_objects_tree0": "assets/sheets/dawnlike/Objects/Tree0.png",
+  "dawn_objects_tree1": "assets/sheets/dawnlike/Objects/Tree1.png",
+  "dawn_objects_pit0": "assets/sheets/dawnlike/Objects/Pit0.png",
+  "dawn_objects_pit1": "assets/sheets/dawnlike/Objects/Pit1.png",
+  "dawn_objects_hill0": "assets/sheets/dawnlike/Objects/Hill0.png",
+  "dawn_objects_hill1": "assets/sheets/dawnlike/Objects/Hill1.png",
+  "dawn_objects_decor0": "assets/sheets/dawnlike/Objects/Decor0.png",
+  "dawn_objects_decor1": "assets/sheets/dawnlike/Objects/Decor1.png",
+  "dawn_objects_ground0": "assets/sheets/dawnlike/Objects/Ground0.png",
+  "dawn_objects_ground1": "assets/sheets/dawnlike/Objects/Ground1.png",
+  "dawn_objects_wall": "assets/sheets/dawnlike/Objects/Wall.png",
+  "dawn_objects_door0": "assets/sheets/dawnlike/Objects/Door0.png",
+  "dawn_objects_door1": "assets/sheets/dawnlike/Objects/Door1.png",
+  "dawn_objects_tile": "assets/sheets/dawnlike/Objects/Tile.png",
+  "dawn_objects_trap0": "assets/sheets/dawnlike/Objects/Trap0.png",
+  "dawn_objects_trap1": "assets/sheets/dawnlike/Objects/Trap1.png",
+  "dawn_objects_ore0": "assets/sheets/dawnlike/Objects/Ore0.png",
+  "dawn_objects_ore1": "assets/sheets/dawnlike/Objects/Ore1.png",
+  "dawn_items_chest0": "assets/sheets/dawnlike/Items/Chest0.png",
+  "dawn_items_chest1": "assets/sheets/dawnlike/Items/Chest1.png",
+  "dawn_characters_player0": "assets/sheets/dawnlike/Characters/Player0.png",
+  "dawn_characters_player1": "assets/sheets/dawnlike/Characters/Player1.png",
+  "dawn_characters_rodent0": "assets/sheets/dawnlike/Characters/Rodent0.png",
+  "dawn_characters_rodent1": "assets/sheets/dawnlike/Characters/Rodent1.png",
+  "dawn_characters_avian0": "assets/sheets/dawnlike/Characters/Avian0.png",
+  "dawn_characters_avian1": "assets/sheets/dawnlike/Characters/Avian1.png",
+  "dawn_characters_slime0": "assets/sheets/dawnlike/Characters/Slime0.png",
+  "dawn_characters_slime1": "assets/sheets/dawnlike/Characters/Slime1.png",
+  "dawn_characters_pest0": "assets/sheets/dawnlike/Characters/Pest0.png",
+  "dawn_characters_pest1": "assets/sheets/dawnlike/Characters/Pest1.png",
+  "dawn_characters_undead0": "assets/sheets/dawnlike/Characters/Undead0.png",
+  "dawn_characters_undead1": "assets/sheets/dawnlike/Characters/Undead1.png",
+  "dawn_characters_dog0": "assets/sheets/dawnlike/Characters/Dog0.png",
+  "dawn_characters_dog1": "assets/sheets/dawnlike/Characters/Dog1.png",
+  "dawn_characters_humanoid0": "assets/sheets/dawnlike/Characters/Humanoid0.png",
+  "dawn_characters_humanoid1": "assets/sheets/dawnlike/Characters/Humanoid1.png",
+  "dawn_characters_reptile0": "assets/sheets/dawnlike/Characters/Reptile0.png",
+  "dawn_characters_reptile1": "assets/sheets/dawnlike/Characters/Reptile1.png",
+  "dawn_items_potion": "assets/sheets/dawnlike/Items/Potion.png",
+  "dawn_items_scroll": "assets/sheets/dawnlike/Items/Scroll.png",
+  "dawn_items_shortwep": "assets/sheets/dawnlike/Items/ShortWep.png",
+  "dawn_items_longwep": "assets/sheets/dawnlike/Items/LongWep.png",
+  "dawn_items_medwep": "assets/sheets/dawnlike/Items/MedWep.png",
+  "dawn_items_armor": "assets/sheets/dawnlike/Items/Armor.png",
+  "dawn_items_shield": "assets/sheets/dawnlike/Items/Shield.png",
+  "dawn_items_money": "assets/sheets/dawnlike/Items/Money.png",
+  "dawn_items_food": "assets/sheets/dawnlike/Items/Food.png",
+  "dawn_items_key": "assets/sheets/dawnlike/Items/Key.png",
+  "dawn_items_light": "assets/sheets/dawnlike/Items/Light.png",
+  "dawn_items_flesh": "assets/sheets/dawnlike/Items/Flesh.png",
+  "dawn_objects_effect0": "assets/sheets/dawnlike/Objects/Effect0.png",
+  "dawn_objects_effect1": "assets/sheets/dawnlike/Objects/Effect1.png",
+  "custom": "assets/sheets/custom/custom.png"
+ },
+ "sprites": {
+  "ow_grass": {
+   "sheet": "dawn_objects_floor",
+   "x": 8,
+   "y": 7
+  },
+  "ow_grass2": {
+   "sheet": "dawn_objects_floor",
+   "x": 8,
+   "y": 10
+  },
+  "ow_tree": {
+   "sheet": "dawn_objects_tree0",
+   "x": 3,
+   "y": 3,
+   "frames": [
+    {
+     "sheet": "dawn_objects_tree1",
+     "x": 3,
+     "y": 3
+    }
+   ]
+  },
+  "ow_forest": {
+   "sheet": "dawn_objects_tree0",
+   "x": 1,
+   "y": 16,
+   "frames": [
+    {
+     "sheet": "dawn_objects_tree1",
+     "x": 1,
+     "y": 16
+    }
+   ]
+  },
+  "ow_water": {
+   "sheet": "dawn_objects_pit0",
+   "x": 1,
+   "y": 9,
+   "frames": [
+    {
+     "sheet": "dawn_objects_pit1",
+     "x": 1,
+     "y": 9
+    }
+   ]
+  },
+  "ow_deep_water": {
+   "sheet": "dawn_objects_pit0",
+   "x": 1,
+   "y": 15,
+   "frames": [
+    {
+     "sheet": "dawn_objects_pit1",
+     "x": 1,
+     "y": 15
+    }
+   ]
+  },
+  "ow_sand": {
+   "sheet": "dawn_objects_floor",
+   "x": 1,
+   "y": 16
+  },
+  "ow_road": {
+   "sheet": "dawn_objects_floor",
+   "x": 1,
+   "y": 19
+  },
+  "ow_bridge": {
+   "sheet": "dawn_objects_floor",
+   "x": 1,
+   "y": 28
+  },
+  "ow_hill": {
+   "sheet": "dawn_objects_hill0",
+   "x": 12,
+   "y": 0,
+   "frames": [
+    {
+     "sheet": "dawn_objects_hill1",
+     "x": 12,
+     "y": 0
+    }
+   ]
+  },
+  "ow_mountain": {
+   "sheet": "dawn_objects_hill0",
+   "x": 1,
+   "y": 0,
+   "frames": [
+    {
+     "sheet": "dawn_objects_hill1",
+     "x": 1,
+     "y": 0
+    }
+   ]
+  },
+  "ow_snow": {
+   "sheet": "dawn_objects_hill0",
+   "x": 1,
+   "y": 7,
+   "frames": [
+    {
+     "sheet": "dawn_objects_hill1",
+     "x": 1,
+     "y": 7
+    }
+   ]
+  },
+  "ow_rock": {
+   "sheet": "dawn_objects_hill0",
+   "x": 9,
+   "y": 3,
+   "frames": [
+    {
+     "sheet": "dawn_objects_hill1",
+     "x": 9,
+     "y": 3
+    }
+   ]
+  },
+  "ow_ruins": {
+   "sheet": "dawn_objects_decor0",
+   "x": 4,
+   "y": 18,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 4,
+     "y": 18
+    }
+   ]
+  },
+  "ow_gravestone": {
+   "sheet": "dawn_objects_decor0",
+   "x": 0,
+   "y": 17,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 0,
+     "y": 17
+    }
+   ]
+  },
+  "ow_flowers": {
+   "sheet": "dawn_objects_ground0",
+   "x": 0,
+   "y": 2,
+   "frames": [
+    {
+     "sheet": "dawn_objects_ground1",
+     "x": 0,
+     "y": 2
+    }
+   ]
+  },
+  "city_wall": {
+   "sheet": "dawn_objects_wall",
+   "x": 1,
+   "y": 6
+  },
+  "city_gate": {
+   "sheet": "dawn_objects_door0",
+   "x": 4,
+   "y": 5,
+   "frames": [
+    {
+     "sheet": "dawn_objects_door1",
+     "x": 4,
+     "y": 5
+    }
+   ]
+  },
+  "cobble": {
+   "sheet": "dawn_objects_floor",
+   "x": 1,
+   "y": 7
+  },
+  "house_wall": {
+   "sheet": "dawn_objects_wall",
+   "x": 1,
+   "y": 18
+  },
+  "house_floor": {
+   "sheet": "dawn_objects_floor",
+   "x": 1,
+   "y": 31
+  },
+  "house_door": {
+   "sheet": "dawn_objects_door0",
+   "x": 0,
+   "y": 0,
+   "frames": [
+    {
+     "sheet": "dawn_objects_door1",
+     "x": 0,
+     "y": 0
+    }
+   ]
+  },
+  "church_wall": {
+   "sheet": "dawn_objects_wall",
+   "x": 1,
+   "y": 3
+  },
+  "church_floor": {
+   "sheet": "dawn_objects_floor",
+   "x": 8,
+   "y": 25
+  },
+  "fountain": {
+   "sheet": "dawn_objects_decor0",
+   "x": 0,
+   "y": 20,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 0,
+     "y": 20
+    }
+   ]
+  },
+  "market_stall": {
+   "sheet": "dawn_objects_decor0",
+   "x": 0,
+   "y": 6,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 0,
+     "y": 6
+    }
+   ]
+  },
+  "statue": {
+   "sheet": "dawn_objects_decor0",
+   "x": 3,
+   "y": 17,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 3,
+     "y": 17
+    }
+   ]
+  },
+  "sewer_grate": {
+   "sheet": "dawn_objects_decor0",
+   "x": 1,
+   "y": 21,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 1,
+     "y": 21
+    }
+   ]
+  },
+  "crypt_stairs": {
+   "sheet": "dawn_objects_tile",
+   "x": 4,
+   "y": 3
+  },
+  "tomb_entrance": {
+   "sheet": "dawn_objects_door0",
+   "x": 6,
+   "y": 5,
+   "frames": [
+    {
+     "sheet": "dawn_objects_door1",
+     "x": 6,
+     "y": 5
+    }
+   ]
+  },
+  "tunnel_entrance": {
+   "sheet": "dawn_objects_door0",
+   "x": 0,
+   "y": 5,
+   "frames": [
+    {
+     "sheet": "dawn_objects_door1",
+     "x": 0,
+     "y": 5
+    }
+   ]
+  },
+  "cave_entrance": {
+   "sheet": "dawn_objects_trap0",
+   "x": 4,
+   "y": 2,
+   "frames": [
+    {
+     "sheet": "dawn_objects_trap1",
+     "x": 4,
+     "y": 2
+    }
+   ]
+  },
+  "sewer_wall": {
+   "sheet": "dawn_objects_wall",
+   "x": 1,
+   "y": 9
+  },
+  "sewer_floor": {
+   "sheet": "dawn_objects_floor",
+   "x": 1,
+   "y": 7
+  },
+  "sewer_sludge": {
+   "sheet": "dawn_objects_ground0",
+   "x": 2,
+   "y": 5,
+   "frames": [
+    {
+     "sheet": "dawn_objects_ground1",
+     "x": 2,
+     "y": 5
+    }
+   ]
+  },
+  "pipe": {
+   "sheet": "dawn_objects_decor0",
+   "x": 2,
+   "y": 20,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 2,
+     "y": 20
+    }
+   ]
+  },
+  "crypt_wall": {
+   "sheet": "dawn_objects_wall",
+   "x": 1,
+   "y": 12
+  },
+  "crypt_floor": {
+   "sheet": "dawn_objects_floor",
+   "x": 1,
+   "y": 10
+  },
+  "bone_pile": {
+   "sheet": "dawn_objects_decor0",
+   "x": 0,
+   "y": 12,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 0,
+     "y": 12
+    }
+   ]
+  },
+  "skull_niche": {
+   "sheet": "dawn_objects_decor0",
+   "x": 1,
+   "y": 11,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 1,
+     "y": 11
+    }
+   ]
+  },
+  "coffin": {
+   "sheet": "dawn_objects_decor0",
+   "x": 6,
+   "y": 10,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 6,
+     "y": 10
+    }
+   ]
+  },
+  "tomb_wall": {
+   "sheet": "dawn_objects_wall",
+   "x": 8,
+   "y": 6
+  },
+  "tomb_floor": {
+   "sheet": "dawn_objects_floor",
+   "x": 1,
+   "y": 13
+  },
+  "sarcophagus": {
+   "sheet": "dawn_objects_decor0",
+   "x": 7,
+   "y": 10,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 7,
+     "y": 10
+    }
+   ]
+  },
+  "brazier": {
+   "sheet": "dawn_objects_decor0",
+   "x": 3,
+   "y": 8,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 3,
+     "y": 8
+    }
+   ]
+  },
+  "dirt_wall": {
+   "sheet": "dawn_objects_wall",
+   "x": 1,
+   "y": 21
+  },
+  "dirt_floor": {
+   "sheet": "dawn_objects_floor",
+   "x": 1,
+   "y": 22
+  },
+  "support_beam": {
+   "sheet": "dawn_objects_tile",
+   "x": 1,
+   "y": 3
+  },
+  "cave_wall": {
+   "sheet": "dawn_objects_wall",
+   "x": 1,
+   "y": 24
+  },
+  "cave_floor": {
+   "sheet": "dawn_objects_floor",
+   "x": 1,
+   "y": 25
+  },
+  "crystal": {
+   "sheet": "dawn_objects_ore0",
+   "x": 5,
+   "y": 3,
+   "frames": [
+    {
+     "sheet": "dawn_objects_ore1",
+     "x": 5,
+     "y": 3
+    }
+   ]
+  },
+  "cave_water": {
+   "sheet": "dawn_objects_pit0",
+   "x": 1,
+   "y": 17,
+   "frames": [
+    {
+     "sheet": "dawn_objects_pit1",
+     "x": 1,
+     "y": 17
+    }
+   ]
+  },
+  "mushroom": {
+   "sheet": "dawn_objects_tree0",
+   "x": 3,
+   "y": 30,
+   "frames": [
+    {
+     "sheet": "dawn_objects_tree1",
+     "x": 3,
+     "y": 30
+    }
+   ]
+  },
+  "door_closed": {
+   "sheet": "dawn_objects_door0",
+   "x": 0,
+   "y": 0,
+   "frames": [
+    {
+     "sheet": "dawn_objects_door1",
+     "x": 0,
+     "y": 0
+    }
+   ]
+  },
+  "door_open": {
+   "sheet": "dawn_objects_door0",
+   "x": 1,
+   "y": 0,
+   "frames": [
+    {
+     "sheet": "dawn_objects_door1",
+     "x": 1,
+     "y": 0
+    }
+   ]
+  },
+  "stairs_down": {
+   "sheet": "dawn_objects_tile",
+   "x": 1,
+   "y": 1
+  },
+  "stairs_up": {
+   "sheet": "dawn_objects_tile",
+   "x": 0,
+   "y": 1
+  },
+  "torch_wall": {
+   "sheet": "dawn_objects_decor0",
+   "x": 0,
+   "y": 8,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 0,
+     "y": 8
+    }
+   ]
+  },
+  "chest_closed": {
+   "sheet": "dawn_items_chest0",
+   "x": 0,
+   "y": 0,
+   "frames": [
+    {
+     "sheet": "dawn_items_chest1",
+     "x": 0,
+     "y": 0
+    }
+   ]
+  },
+  "chest_open": {
+   "sheet": "dawn_items_chest1",
+   "x": 0,
+   "y": 0
+  },
+  "player": {
+   "sheet": "dawn_characters_player0",
+   "x": 0,
+   "y": 0,
+   "frames": [
+    {
+     "sheet": "dawn_characters_player1",
+     "x": 0,
+     "y": 0
+    }
+   ]
+  },
+  "townsfolk": {
+   "sheet": "dawn_characters_player0",
+   "x": 0,
+   "y": 1,
+   "frames": [
+    {
+     "sheet": "dawn_characters_player1",
+     "x": 0,
+     "y": 1
+    }
+   ]
+  },
+  "guard": {
+   "sheet": "dawn_characters_player0",
+   "x": 1,
+   "y": 3,
+   "frames": [
+    {
+     "sheet": "dawn_characters_player1",
+     "x": 1,
+     "y": 3
+    }
+   ]
+  },
+  "merchant": {
+   "sheet": "dawn_characters_player0",
+   "x": 3,
+   "y": 4,
+   "frames": [
+    {
+     "sheet": "dawn_characters_player1",
+     "x": 3,
+     "y": 4
+    }
+   ]
+  },
+  "priest": {
+   "sheet": "dawn_characters_player0",
+   "x": 0,
+   "y": 4,
+   "frames": [
+    {
+     "sheet": "dawn_characters_player1",
+     "x": 0,
+     "y": 4
+    }
+   ]
+  },
+  "rat": {
+   "sheet": "dawn_characters_rodent0",
+   "x": 1,
+   "y": 2,
+   "frames": [
+    {
+     "sheet": "dawn_characters_rodent1",
+     "x": 1,
+     "y": 2
+    }
+   ]
+  },
+  "giant_rat": {
+   "sheet": "dawn_characters_rodent0",
+   "x": 3,
+   "y": 1,
+   "frames": [
+    {
+     "sheet": "dawn_characters_rodent1",
+     "x": 3,
+     "y": 1
+    }
+   ]
+  },
+  "bat": {
+   "sheet": "dawn_characters_avian0",
+   "x": 0,
+   "y": 1,
+   "frames": [
+    {
+     "sheet": "dawn_characters_avian1",
+     "x": 0,
+     "y": 1
+    }
+   ]
+  },
+  "slime": {
+   "sheet": "dawn_characters_slime0",
+   "x": 0,
+   "y": 1,
+   "frames": [
+    {
+     "sheet": "dawn_characters_slime1",
+     "x": 0,
+     "y": 1
+    }
+   ]
+  },
+  "green_ooze": {
+   "sheet": "dawn_characters_slime0",
+   "x": 3,
+   "y": 0,
+   "frames": [
+    {
+     "sheet": "dawn_characters_slime1",
+     "x": 3,
+     "y": 0
+    }
+   ]
+  },
+  "spider": {
+   "sheet": "dawn_characters_pest0",
+   "x": 1,
+   "y": 4,
+   "frames": [
+    {
+     "sheet": "dawn_characters_pest1",
+     "x": 1,
+     "y": 4
+    }
+   ]
+  },
+  "skeleton": {
+   "sheet": "dawn_characters_undead0",
+   "x": 0,
+   "y": 2,
+   "frames": [
+    {
+     "sheet": "dawn_characters_undead1",
+     "x": 0,
+     "y": 2
+    }
+   ]
+  },
+  "zombie": {
+   "sheet": "dawn_characters_undead0",
+   "x": 2,
+   "y": 2,
+   "frames": [
+    {
+     "sheet": "dawn_characters_undead1",
+     "x": 2,
+     "y": 2
+    }
+   ]
+  },
+  "ghoul": {
+   "sheet": "dawn_characters_undead0",
+   "x": 3,
+   "y": 2,
+   "frames": [
+    {
+     "sheet": "dawn_characters_undead1",
+     "x": 3,
+     "y": 2
+    }
+   ]
+  },
+  "wraith": {
+   "sheet": "dawn_characters_undead0",
+   "x": 0,
+   "y": 6,
+   "frames": [
+    {
+     "sheet": "dawn_characters_undead1",
+     "x": 0,
+     "y": 6
+    }
+   ]
+  },
+  "goblin": {
+   "sheet": "dawn_characters_player0",
+   "x": 0,
+   "y": 14,
+   "frames": [
+    {
+     "sheet": "dawn_characters_player1",
+     "x": 0,
+     "y": 14
+    }
+   ]
+  },
+  "bandit": {
+   "sheet": "dawn_characters_player0",
+   "x": 2,
+   "y": 4,
+   "frames": [
+    {
+     "sheet": "dawn_characters_player1",
+     "x": 2,
+     "y": 4
+    }
+   ]
+  },
+  "wolf": {
+   "sheet": "dawn_characters_dog0",
+   "x": 0,
+   "y": 1,
+   "frames": [
+    {
+     "sheet": "dawn_characters_dog1",
+     "x": 0,
+     "y": 1
+    }
+   ]
+  },
+  "cave_troll": {
+   "sheet": "dawn_characters_humanoid0",
+   "x": 0,
+   "y": 0,
+   "frames": [
+    {
+     "sheet": "dawn_characters_humanoid1",
+     "x": 0,
+     "y": 0
+    }
+   ]
+  },
+  "axolotl_king": {
+   "sheet": "dawn_characters_reptile0",
+   "x": 0,
+   "y": 8,
+   "frames": [
+    {
+     "sheet": "dawn_characters_reptile1",
+     "x": 0,
+     "y": 8
+    }
+   ],
+   "tint": "#ff9ac8"
+  },
+  "potion_red": {
+   "sheet": "dawn_items_potion",
+   "x": 0,
+   "y": 0
+  },
+  "potion_green": {
+   "sheet": "dawn_items_potion",
+   "x": 4,
+   "y": 0
+  },
+  "scroll": {
+   "sheet": "dawn_items_scroll",
+   "x": 0,
+   "y": 0
+  },
+  "dagger": {
+   "sheet": "dawn_items_shortwep",
+   "x": 0,
+   "y": 0
+  },
+  "sword": {
+   "sheet": "dawn_items_longwep",
+   "x": 0,
+   "y": 1
+  },
+  "axe": {
+   "sheet": "dawn_items_medwep",
+   "x": 1,
+   "y": 1
+  },
+  "mace": {
+   "sheet": "dawn_items_shortwep",
+   "x": 1,
+   "y": 2
+  },
+  "spear": {
+   "sheet": "dawn_items_longwep",
+   "x": 0,
+   "y": 2
+  },
+  "leather_armor": {
+   "sheet": "dawn_items_armor",
+   "x": 0,
+   "y": 6
+  },
+  "chain_armor": {
+   "sheet": "dawn_items_armor",
+   "x": 2,
+   "y": 6
+  },
+  "shield": {
+   "sheet": "dawn_items_shield",
+   "x": 5,
+   "y": 0
+  },
+  "gold": {
+   "sheet": "dawn_items_money",
+   "x": 2,
+   "y": 0
+  },
+  "food": {
+   "sheet": "dawn_items_food",
+   "x": 0,
+   "y": 2
+  },
+  "key": {
+   "sheet": "dawn_items_key",
+   "x": 0,
+   "y": 0
+  },
+  "torch": {
+   "sheet": "dawn_items_light",
+   "x": 0,
+   "y": 0
+  },
+  "blood": {
+   "sheet": "dawn_objects_ground0",
+   "x": 0,
+   "y": 5,
+   "frames": [
+    {
+     "sheet": "dawn_objects_ground1",
+     "x": 0,
+     "y": 5
+    }
+   ]
+  },
+  "corpse": {
+   "sheet": "dawn_items_flesh",
+   "x": 0,
+   "y": 0
+  },
+  "bones": {
+   "sheet": "dawn_objects_decor0",
+   "x": 0,
+   "y": 13,
+   "frames": [
+    {
+     "sheet": "dawn_objects_decor1",
+     "x": 0,
+     "y": 13
+    }
+   ]
+  },
+  "fx_hit": {
+   "sheet": "dawn_objects_effect0",
+   "x": 1,
+   "y": 1,
+   "frames": [
+    {
+     "sheet": "dawn_objects_effect1",
+     "x": 1,
+     "y": 1
+    }
+   ]
+  },
+  "cursor": {
+   "sheet": "custom",
+   "x": 0,
+   "y": 0
+  }
+ }
+}

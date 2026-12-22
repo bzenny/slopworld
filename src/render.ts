@@ -1,0 +1,244 @@
+// Canvas 2D renderer: sprite atlas from /assets/sprites.json with per-ID glyph fallback.
+import { CREATURES, FX, ITEMS, TILES } from './defs';
+import { Game } from './game';
+
+const TS = 16, SCALE = 2, CELL = TS * SCALE;
+const SIDEBAR = 270, LOG_LINES = 7, LINE_H = 18;
+
+type Frame = HTMLCanvasElement;
+const atlas = new Map<string, Frame[]>();
+
+export async function loadAtlas(): Promise<number> {
+  try {
+    const res = await fetch('assets/sprites.json');
+    if (!res.ok) return 0;
+    const j = await res.json() as { tileSize: number; sheets: Record<string, string>; sprites: Record<string, { sheet: string; x: number; y: number; tint?: string; frames?: { sheet: string; x: number; y: number }[] }> };
+    const ts = j.tileSize || TS;
+    const imgs = new Map<string, HTMLImageElement>();
+    const needed = new Set<string>();
+    for (const s of Object.values(j.sprites)) { needed.add(s.sheet); for (const f of s.frames ?? []) needed.add(f.sheet); }
+    await Promise.all([...needed].map(key => new Promise<void>(resolve => {
+      const path = j.sheets[key]; if (!path) return resolve();
+      const img = new Image(); img.onload = () => { imgs.set(key, img); resolve(); }; img.onerror = () => resolve(); img.src = path;
+    })));
+    const cut = (sheet: string, x: number, y: number, tint?: string): Frame | null => {
+      const img = imgs.get(sheet); if (!img) return null;
+      const c = document.createElement('canvas'); c.width = ts; c.height = ts;
+      const g = c.getContext('2d')!;
+      g.drawImage(img, x * ts, y * ts, ts, ts, 0, 0, ts, ts);
+      if (tint) { g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.fillRect(0, 0, ts, ts); g.globalCompositeOperation = 'destination-in'; g.drawImage(img, x * ts, y * ts, ts, ts, 0, 0, ts, ts); }
+      return c;
+    };
+    for (const [id, s] of Object.entries(j.sprites)) {
+      const frames = [cut(s.sheet, s.x, s.y, s.tint), ...(s.frames ?? []).map(f => cut(f.sheet, f.x, f.y, s.tint))].filter((f): f is Frame => !!f);
+      if (frames.length) atlas.set(id, frames);
+    }
+    return atlas.size;
+  } catch { return 0; }
+}
+
+export type Overlay = null | 'inv' | 'help' | 'map';
+
+export class Renderer {
+  ctx: CanvasRenderingContext2D;
+  useSprites = true;
+  frame = 0;
+  fxFrame = -1;   // hit flash shows only until the next animation tick
+  overlay: Overlay = null;
+  constructor(public canvas: HTMLCanvasElement) {
+    this.ctx = canvas.getContext('2d')!;
+  }
+
+  private resize() {
+    const dpr = 1;
+    if (this.canvas.width !== innerWidth * dpr || this.canvas.height !== innerHeight * dpr) { this.canvas.width = innerWidth; this.canvas.height = innerHeight; }
+    this.ctx.imageSmoothingEnabled = false;
+  }
+
+  private glyph(ch: string, fg: string, bg: string | null, px: number, py: number) {
+    const c = this.ctx;
+    if (bg) { c.fillStyle = bg; c.fillRect(px, py, CELL, CELL); }
+    c.fillStyle = fg; c.font = `bold ${CELL - 8}px monospace`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(ch, px + CELL / 2, py + CELL / 2 + 1);
+  }
+
+  /** draw a sprite if available; returns false if caller should fall back to glyph */
+  private sprite(id: string, px: number, py: number): boolean {
+    if (!this.useSprites) return false;
+    const f = atlas.get(id); if (!f) return false;
+    this.ctx.drawImage(f[this.frame % f.length], px, py, CELL, CELL);
+    return true;
+  }
+
+  private tile(id: string, px: number, py: number) {
+    const d = TILES[id];
+    if (!d) { this.glyph('?', '#f0f', '#000', px, py); return; }
+    if (this.useSprites && atlas.has(id)) {
+      if (d.under) { if (!this.sprite(d.under, px, py)) { this.ctx.fillStyle = TILES[d.under]?.bg ?? d.bg; this.ctx.fillRect(px, py, CELL, CELL); } }
+      this.sprite(id, px, py);
+    } else this.glyph(d.glyph, d.fg, d.bg, px, py);
+  }
+
+  private thing(id: string, px: number, py: number, under?: string) {
+    if (this.sprite(id, px, py)) return;
+    const d = CREATURES[id] ?? ITEMS[id] ?? FX[id];
+    const bg = this.useSprites ? null : (under && TILES[under]?.bg) || '#000';
+    this.glyph(d?.glyph ?? '?', d?.fg ?? '#f0f', bg, px, py);
+  }
+
+  draw(g: Game) {
+    this.resize();
+    const c = this.ctx, W = this.canvas.width, H = this.canvas.height;
+    c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+    const viewW = W - SIDEBAR, viewH = H - LOG_LINES * LINE_H - 8;
+    const cols = Math.ceil(viewW / CELL), rows = Math.ceil(viewH / CELL);
+    const m = g.map, p = g.player;
+    let cx = p.x - (cols >> 1), cy = p.y - (rows >> 1);
+    cx = Math.max(0, Math.min(cx, m.w - cols)); cy = Math.max(0, Math.min(cy, m.h - rows));
+    if (m.w < cols) cx = -((cols - m.w) >> 1);
+    if (m.h < rows) cy = -((rows - m.h) >> 1);
+    c.save(); c.beginPath(); c.rect(0, 0, viewW, viewH); c.clip();
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const mx = cx + x, my = cy + y;
+      if (mx < 0 || my < 0 || mx >= m.w || my >= m.h) continue;
+      const i = my * m.w + mx;
+      if (!m.seen[i]) continue;
+      const px = x * CELL, py = y * CELL;
+      this.tile(m.tiles[i], px, py);
+      if (!g.visible.has(i)) { c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(px, py, CELL, CELL); }
+    }
+    const vis = (x: number, y: number) => g.visible.has(y * m.w + x);
+    if (m.decals) for (const k in m.decals) {
+      const i = +k, x = i % m.w - cx, y = ((i / m.w) | 0) - cy;
+      if (x < 0 || y < 0 || x >= cols || y >= rows || !m.seen[i]) continue;
+      c.globalAlpha = g.visible.has(i) ? 0.85 : 0.35; this.thing(m.decals[k], x * CELL, y * CELL, m.tiles[i]); c.globalAlpha = 1;
+    }
+    for (const it of m.items) if (vis(it.x, it.y)) this.thing(it.id, (it.x - cx) * CELL, (it.y - cy) * CELL, m.tiles[it.y * m.w + it.x]);
+    for (const e of m.entities) if (vis(e.x, e.y)) {
+      this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL, m.tiles[e.y * m.w + e.x]);
+      if (e.hostile && e.hp < e.maxHp) { c.fillStyle = '#400'; c.fillRect((e.x - cx) * CELL + 2, (e.y - cy) * CELL, CELL - 4, 3); c.fillStyle = '#f33'; c.fillRect((e.x - cx) * CELL + 2, (e.y - cy) * CELL, (CELL - 4) * e.hp / e.maxHp, 3); }
+    }
+    if (!g.dead) this.thing('player', (p.x - cx) * CELL, (p.y - cy) * CELL, m.tiles[p.y * m.w + p.x]);
+    if (this.frame === this.fxFrame) { c.globalAlpha = 0.7; for (const i of g.fx) this.thing('fx_hit', (i % m.w - cx) * CELL, (((i / m.w) | 0) - cy) * CELL); c.globalAlpha = 1; }
+    c.restore();
+    this.sidebar(g, viewW, H);
+    this.log(g, viewH, viewW);
+    if (this.overlay === 'inv') this.inventory(g);
+    if (this.overlay === 'help') this.help();
+    if (this.overlay === 'map') this.minimap(g);
+    if (g.dead) this.death(g);
+  }
+
+  private text(s: string, x: number, y: number, color = '#ddd', size = 14, align: CanvasTextAlign = 'left') {
+    const c = this.ctx; c.fillStyle = color; c.font = `${size}px monospace`; c.textAlign = align; c.textBaseline = 'top'; c.fillText(s, x, y);
+  }
+
+  private sidebar(g: Game, x0: number, H: number) {
+    const c = this.ctx, p = g.player;
+    c.fillStyle = '#111018'; c.fillRect(x0, 0, SIDEBAR, H);
+    c.fillStyle = '#333'; c.fillRect(x0, 0, 2, H);
+    let y = 12; const x = x0 + 14;
+    const line = (s: string, col = '#ddd', size = 14) => { this.text(s, x, y, col, size); y += size + 6; };
+    line('SLOPWORLD', '#8fdc5a', 22);
+    line(`seed ${g.seed}`, '#888', 12);
+    y += 6;
+    line(`HP ${p.hp}/${p.maxHp}`, p.hp < p.maxHp * 0.3 ? '#ff5050' : '#f0f0f0');
+    c.fillStyle = '#400'; c.fillRect(x, y - 4, SIDEBAR - 30, 8); c.fillStyle = '#d33'; c.fillRect(x, y - 4, (SIDEBAR - 30) * Math.max(0, p.hp) / p.maxHp, 8); y += 12;
+    line(`Level ${g.level}   XP ${g.xp}/${g.xpNext}`);
+    line(`Atk ${g.atk}   Def ${g.def}`);
+    line(`Gold ${g.gold}`, '#ffd700');
+    if (g.poison > 0) line(`Poisoned (${g.poison})`, '#80ff40');
+    y += 6;
+    line(g.locationName(), '#c0a0ff');
+    line(g.map.theme === 'overworld' ? 'Surface' : `Depth ${g.map.depth}`, '#c0a0ff');
+    line(`Turn ${g.turn}`, '#888', 12);
+    y += 6;
+    line(`Wpn: ${g.weapon ? ITEMS[g.weapon].name : '-'}`, '#aaa', 12);
+    line(`Arm: ${g.armor ? ITEMS[g.armor].name : '-'}`, '#aaa', 12);
+    line(`Shd: ${g.shield ? ITEMS[g.shield].name : '-'}`, '#aaa', 12);
+    if (g.torchTurns > 0) line(`Torch: ${g.torchTurns}`, '#ffb040', 12);
+    y += 10;
+    line('i inv  g get  m map', '#777', 12);
+    line('> < stairs  ? help', '#777', 12);
+    line(`t ${this.useSprites ? 'glyphs' : 'sprites'}`, '#777', 12);
+  }
+
+  private log(g: Game, y0: number, w: number) {
+    const c = this.ctx;
+    c.fillStyle = '#0a0a0e'; c.fillRect(0, y0, w, this.canvas.height - y0);
+    const msgs = g.messages.slice(-LOG_LINES);
+    msgs.forEach((m, k) => this.text(m.text, 10, y0 + 6 + k * LINE_H, k === msgs.length - 1 ? m.color : shade(m.color), 14));
+  }
+
+  private panel(w: number, h: number, title: string) {
+    const c = this.ctx, x = (this.canvas.width - w) >> 1, y = (this.canvas.height - h) >> 1;
+    c.fillStyle = 'rgba(10,10,20,0.95)'; c.fillRect(x, y, w, h);
+    c.strokeStyle = '#8fdc5a'; c.lineWidth = 2; c.strokeRect(x, y, w, h);
+    this.text(title, x + w / 2, y + 10, '#8fdc5a', 18, 'center');
+    return [x, y] as const;
+  }
+
+  private inventory(g: Game) {
+    const [x, y] = this.panel(460, 80 + Math.max(1, g.inv.length) * 22, 'Inventory  (letter = use, Esc = close)');
+    if (!g.inv.length) this.text('(empty)', x + 20, y + 50, '#888');
+    g.inv.forEach((s, k) => {
+      const d = ITEMS[s.id];
+      const eq = s.id === g.weapon || s.id === g.armor || s.id === g.shield ? ' (equipped)' : '';
+      const verb = { potion: 'quaff', food: 'eat', weapon: 'wield', armor: 'wear', shield: 'wear', scroll: 'read', torch: 'light', gold: '', misc: '' }[d.kind];
+      const py = y + 46 + k * 22;
+      if (this.useSprites && atlas.has(s.id)) this.ctx.drawImage(atlas.get(s.id)![0], x + 44, py - 2, 20, 20);
+      else this.text(d.glyph, x + 54, py, d.fg, 16, 'center');
+      this.text(`${String.fromCharCode(97 + k)})`, x + 20, py, '#ddd', 15);
+      this.text(`${d.name}${s.qty > 1 ? ' x' + s.qty : ''}${eq}`, x + 72, py, '#ddd', 15);
+      this.text(verb, x + 440, py, '#777', 13, 'right');
+    });
+  }
+
+  private help() {
+    const lines = [
+      'Move: arrows / WASD / hjklyubn / numpad (8 directions)',
+      'Attack: bump into an enemy. Bump townsfolk to swap & chat.',
+      'Wait: . or numpad 5        Pick up: g',
+      'Stairs: > down, < up. Step onto an entrance to enter it.',
+      'Inventory: i, then a letter to quaff / wield / wear / read',
+      'World map: m        Sprites/glyphs: t        Help: ?',
+      '',
+      'Sewers lie under city grates; catacombs under church crypts.',
+      'Barrows and tunnels dot the wilds; caves hide in the mountains.',
+      'Somewhere in the Great Cave waits the Axolotl King.',
+    ];
+    const [x, y] = this.panel(620, 60 + lines.length * 22, 'Help');
+    lines.forEach((l, k) => this.text(l, x + 20, y + 44 + k * 22, '#ddd', 14));
+  }
+
+  private minimap(g: Game) {
+    const cont = g.continent, m = cont.overworld;
+    const s = Math.max(1, Math.floor(Math.min((this.canvas.width - 60) / m.w, (this.canvas.height - 100) / m.h)));
+    const [x0, y0] = this.panel(m.w * s + 20, m.h * s + 60, `${cont.name} — world map (m / Esc to close)`);
+    const c = this.ctx, ox = x0 + 10, oy = y0 + 44;
+    for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+      const i = y * m.w + x, t = TILES[m.tiles[i]];
+      c.fillStyle = t ? (t.walk && !['ow_road', 'ow_bridge', 'cobble', 'ow_sand', 'ow_hill'].includes(m.tiles[i]) ? t.bg : t.fg) : '#f0f';
+      if (m.tiles[i] === 'ow_grass' || m.tiles[i] === 'ow_grass2') c.fillStyle = '#3a6a2a';
+      if (m.tiles[i] === 'ow_forest') c.fillStyle = '#1f5018';
+      c.globalAlpha = m.seen[i] ? 1 : 0.45;
+      c.fillRect(ox + x * s, oy + y * s, s, s);
+    }
+    c.globalAlpha = 1;
+    for (const e of cont.entrances) if (m.seen[e.y * m.w + e.x] && !e.id.startsWith('sewer') && !e.id.startsWith('crypt')) { c.fillStyle = '#ff60ff'; c.fillRect(ox + e.x * s - 1, oy + e.y * s - 1, s + 2, s + 2); }
+    for (const city of cont.cities) this.text(city.name + (city.capital ? ' ★' : ''), ox + (city.rect.x + city.rect.w / 2) * s, oy + (city.rect.y - 4) * s, '#fff', 12, 'center');
+    let px = g.player.x, py = g.player.y;
+    if (g.map !== m) { const root = g.maps.get(g.map.id.split(':')[0] + ':1'); if (root?.exitUp) { px = root.exitUp.x; py = root.exitUp.y; } }
+    c.fillStyle = this.frame % 2 ? '#ff2020' : '#ffff40'; c.fillRect(ox + px * s - 2, oy + py * s - 2, s + 4, s + 4);
+  }
+
+  private death(g: Game) {
+    const [x, y] = this.panel(460, 200, 'You have died');
+    this.text(`Killed by ${g.killedBy} on turn ${g.turn}`, x + 230, y + 50, '#ff8080', 15, 'center');
+    this.text(`Level ${g.level}, ${g.kills} kills, ${g.gold} gold`, x + 230, y + 80, '#ddd', 15, 'center');
+    this.text(`in ${g.locationName()}`, x + 230, y + 106, '#c0a0ff', 14, 'center');
+    this.text('Press Enter for a new world', x + 230, y + 150, '#8fdc5a', 15, 'center');
+  }
+}
+
+function shade(col: string) { return col.length === 7 ? col + '99' : col; }
