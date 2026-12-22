@@ -1,11 +1,18 @@
 // Data-driven definitions keyed by CONTRACT.md IDs. Every ID has a glyph+colour fallback.
 // No DOM here: imported by the headless sim.
 import type { Game } from './game';
+import type { History } from './history';
 
 export interface TileDef { name: string; glyph: string; fg: string; bg: string; walk: boolean; opaque: boolean; under?: string; }
 export interface CreatureDef { name: string; glyph: string; fg: string; hp: number; atk: number; def: number; xp: number; faction?: string; speed?: number; erratic?: number; slopHit?: number; }
-export type ItemKind = 'potion' | 'weapon' | 'armor' | 'shield' | 'gold' | 'food' | 'scroll' | 'torch' | 'misc';
-export interface ItemDef { name: string; glyph: string; fg: string; kind: ItemKind; atk?: number; def?: number; heal?: number; twoHanded?: boolean; }
+export type ItemKind = 'potion' | 'weapon' | 'armor' | 'shield' | 'amulet' | 'gold' | 'food' | 'scroll' | 'torch' | 'book' | 'misc';
+export interface ItemDef {
+  name: string; glyph: string; fg: string; kind: ItemKind; atk?: number; def?: number; heal?: number; twoHanded?: boolean;
+  sprite?: string;            // sprite id when it differs from the item id (relics, books)
+  relic?: number;             // ruler id: a unique relic (registered at world generation, see history.ts)
+  powers?: string[];          // RELIC_POWERS ids, live while equipped
+  lore?: [number, number];    // book: (ruler id, event index)
+}
 
 const T = (name: string, glyph: string, fg: string, bg: string, walk: boolean, opaque: boolean, under?: string): TileDef =>
   ({ name, glyph, fg, bg, walk, opaque, under });
@@ -210,8 +217,9 @@ export interface GameMap {
   links: Map<number, string>;   // tile index -> entrance id (overworld)
   up?: [number, number]; down?: [number, number]; exitUp?: Pos;
   decals?: Record<number, string>;  // corpses, blood, bones (drawn on seen tiles)
+  chestLoot?: Record<number, { id: string; qty: number }>;   // fixed chest contents (regenerated, not saved)
 }
-export interface Continent { id: number; name: string; overworld: GameMap; cities: City[]; entrances: Entrance[]; }
+export interface Continent { id: number; name: string; overworld: GameMap; cities: City[]; entrances: Entrance[]; history?: History; }
 export interface World { seed: number; continents: Continent[]; }
 
 export const walkable = (id: string) => TILES[id]?.walk ?? false;
@@ -270,6 +278,24 @@ export const MUTATIONS: Record<string, MutationDef> = {
   hunger: { id: 'hunger', name: 'Hunger', kind: 'defect', desc: 'lose HP unless you ate in the last 150 turns', msg: 'A gnawing hunger takes root in you.',
     apply: g => { g.lastAte = g.turn; },
     onTurn: g => { if (g.turn - g.lastAte > 150 && g.turn % 30 === 0) { g.log('Your hunger gnaws at you.', '#ff8080'); g.hurt(g.player, 1, 'hunger'); } } },
+};
+
+// ---- Phase 3: relic powers, matched against the ruler's history (CONTRACT-v4 §3) ----
+/** score = 2 per matching death + 1 per matching event ('pact:cult' etc.); a relic takes its two best. */
+export interface RelicPower extends Mods {
+  desc: string; deaths?: string[]; events?: string[];
+  slopMult?: number;          // multiplies slop gains
+  immune?: string[];          // effect ids that cannot be applied to the wearer
+  rep?: Record<string, number>; walk?: string[];
+}
+export const RELIC_POWERS: Record<string, RelicPower> = {
+  might: { desc: '+2 atk', atk: 2, deaths: ['battle'], events: ['war'] },
+  ward: { desc: '+2 def', def: 2, events: ['founding', 'building'] },
+  purity: { desc: 'slop gain halved', slopMult: 0.5, deaths: ['slop'], events: ['plague'] },
+  antidote: { desc: 'immune to poison', immune: ['poisoned'], deaths: ['poison', 'betrayal'], events: ['betrayal'] },
+  cult_pact: { desc: 'Slop Cult +25', rep: { cult: 25 }, events: ['pact:cult'] },
+  dead_pact: { desc: 'Restless Dead +100 (undead leave you be)', rep: { dead: 100 }, events: ['pact:dead'] },
+  flood: { desc: 'walk in shallow water', walk: ['ow_water', 'cave_water'], events: ['flood'] },
 };
 
 /** Slop: crossing a threshold opens a mutation choice. */

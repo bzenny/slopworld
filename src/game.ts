@@ -1,7 +1,8 @@
 // Game state + turn loop (player acts, then monsters act). No DOM: the sim drives this headless.
 import * as ROT from 'rot-js';
-import { CREATURES, EFFECTS, Effect, Entity, factionDef, FACTIONS, GameMap, ITEMS, LOOT, Mods, MUTATIONS, MutationDef, opaque, SLOP_DEAL_FROM, repTier, SLOP_THRESHOLDS, THEME, TILE_SLOP, TILES, walkable, World } from './defs';
+import { CREATURES, EFFECTS, Effect, Entity, factionDef, FACTIONS, GameMap, ITEMS, LOOT, Mods, MUTATIONS, MutationDef, opaque, RELIC_POWERS, RelicPower, SLOP_DEAL_FROM, repTier, SLOP_THRESHOLDS, THEME, TILE_SLOP, TILES, walkable, World } from './defs';
 import { generateLevel, levelId, MAX_DEPTH } from './dungeon';
+import { bookLore, compass, gravestoneLore, Lore, relicLine, rulerFacts, rumourLore, statueLore } from './lore';
 import { chance, DIRS8, int, RNG, weighted } from './rng';
 import { generateWorld } from './world';
 
@@ -31,7 +32,7 @@ export class Game {
   player: Entity;
   level = 1; xp = 0; gold = 0; turn = 0;
   inv: InvItem[] = [];
-  weapon: string | null = null; armor: string | null = null; shield: string | null = null;
+  weapon: string | null = null; armor: string | null = null; shield: string | null = null; amulet: string | null = null;
   torchTurns = 0;
   messages: Msg[] = [];
   visible = new Set<number>();
@@ -43,6 +44,7 @@ export class Game {
   lastAte = 0;
   rep: Record<string, number> = {};          // base reputation per faction id (effRep adds live modifiers)
   met = new Set<string>();                    // factions killed, chatted with or provoked
+  lore = new Set<string>();                   // known history facts: r2:e1, r2:death, r2:tomb, r2:relic
   private tiers: Record<string, string> = {}; // last logged tier per faction
   private sched = new ROT.Scheduler.Speed<Actor>();
   private schedMap: GameMap | null = null;
@@ -71,6 +73,25 @@ export class Game {
   get atk() { return this.player.atk + (this.weapon ? ITEMS[this.weapon].atk ?? 0 : 0) + this.mod(this.player, 'atk'); }
   get def() { return this.player.def + (this.armor ? ITEMS[this.armor].def ?? 0 : 0) + (this.shield ? ITEMS[this.shield].def ?? 0 : 0) + this.mod(this.player, 'def'); }
   get pendingChoice(): Choice | null { return this.choices[0] ?? null; }
+  get hist() { return this.continent.history!; }
+
+  // ---- Phase 3: lore + relics ----
+  /** Powers of equipped relics (applied live, like mutations). */
+  relicPowers(): RelicPower[] { return [this.weapon, this.armor, this.shield, this.amulet].flatMap(id => id ? ITEMS[id]?.powers ?? [] : []).map(p => RELIC_POWERS[p]).filter(Boolean); }
+  loreTotal() { return this.hist.rulers.reduce((n, r) => n + rulerFacts(r).length, 0); }
+  /** Log a lore text and learn its facts. */
+  read(l: Lore, color = '#e0d0a0') {
+    this.log(l.text, color);
+    const n = l.facts.filter(f => !this.lore.has(f)).length;
+    for (const f of l.facts) this.lore.add(f);
+    if (n) this.log(`(+${n} lore: ${this.lore.size}/${this.loreTotal()}. q for journal)`, '#a09060');
+  }
+  /** A townsperson's rumour about where a relic lies, preferring relics not yet found. */
+  rumour(e: Entity): Lore {
+    const rs = this.hist.rulers, open = rs.filter(r => !this.lore.has(`r${r.id}:relic`));
+    const r = (open.length ? open : rs)[int(0, (open.length ? open : rs).length - 1)];
+    return rumourLore(this.hist, this.continent.cities, this.continent.entrances, r.id, `${e.uid}`, e.x, e.y);
+  }
 
   // ---- effects + mutations (generic: all behaviour comes from the EFFECTS / MUTATIONS rows) ----
   muts(e: Entity = this.player): MutationDef[] { return (e.mutations ?? []).map(id => MUTATIONS[id]).filter(Boolean); }
@@ -80,6 +101,7 @@ export class Game {
     let n = 0;
     for (const f of e.effects ?? []) n += EFFECTS[f.id]?.[k] ?? 0;
     for (const m of this.muts(e)) n += m[k] ?? 0;
+    if (e === this.player) for (const p of this.relicPowers()) n += p[k] ?? 0;
     return n;
   }
   speedOf(e: Entity): number {
@@ -91,6 +113,7 @@ export class Game {
   hasEffect(e: Entity, id: string) { return !!e.effects?.some(f => f.id === id); }
   addEffect(e: Entity, id: string, turns: number, mag = 1) {
     const d = EFFECTS[id]; if (!d) return;
+    if (e === this.player && this.relicPowers().some(p => p.immune?.includes(id))) return;   // relic immunity
     const effs = (e.effects ??= []);
     const cur = effs.find(f => f.id === id);
     if (cur) { cur.turns = Math.max(cur.turns, turns); cur.mag = Math.max(cur.mag, mag); return; }
@@ -129,6 +152,7 @@ export class Game {
   effRep(f: string): number {
     let n = this.baseRep(f);
     for (const m of this.muts()) n += m.rep?.[f] ?? 0;
+    for (const p of this.relicPowers()) n += p.rep?.[f] ?? 0;
     return n + (factionDef(f)?.slop?.(this.player.slop ?? 0) ?? 0);
   }
   tier(f: string) { return repTier(this.effRep(f)); }
@@ -171,12 +195,13 @@ export class Game {
     const p = this.player;
     return this.muts().some(m => m.senses && m.senses.kinds.includes(e.kind) && Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= m.senses.range);
   }
-  playerCanWalk(t: string) { return walkable(t) || this.muts().some(m => m.walk?.includes(t)); }
+  playerCanWalk(t: string) { return walkable(t) || this.muts().some(m => m.walk?.includes(t)) || this.relicPowers().some(p => p.walk?.includes(t)); }
   /** Newest physical mutation's tint (render multiplies the player sprite). */
   playerTint(): string | undefined { return this.muts().filter(m => m.kind === 'physical' && m.tint).pop()?.tint; }
 
   addSlop(n: number) {
     const p = this.player, before = p.slop ?? 0;
+    for (const pw of this.relicPowers()) if (n > 0 && pw.slopMult) n = Math.ceil(n * pw.slopMult);
     p.slop = Math.min(100, Math.max(0, before + n));
     for (const t of SLOP_THRESHOLDS) if (before < t && p.slop >= t) {
       const options = this.mutationOffers(t);
@@ -265,7 +290,9 @@ export class Game {
     const f = e.faction, t = this.tier(f), name = CREATURES[e.kind].name;
     this.met.add(f);
     const shunned = this.muts().some(m => m.shunnedBy?.includes(e.kind));
-    this.log(`The ${name} ${shunned ? 'holds their nose and turns away.' : pickLine(e)} (${this.factionName(f)}: ${t.name})`, shunned ? '#a0a080' : '#a0a0c0');
+    const gossip = !shunned && (e.kind === 'townsfolk' || e.kind === 'merchant') && this.hist.rulers.length > 0 && chance(0.5);
+    if (gossip) { const l = this.rumour(e); this.read({ text: `The ${name} says: "${l.text}" (${this.factionName(f)}: ${t.name})`, facts: l.facts }, '#e0d0a0'); }
+    else this.log(`The ${name} ${shunned ? 'holds their nose and turns away.' : pickLine(e)} (${this.factionName(f)}: ${t.name})`, shunned ? '#a0a080' : '#a0a0c0');
     if (!shunned && !e.ritual && this.inv.some(s => ITEMS[s.id].kind === 'potion')) {
       this.choices.push({ kind: 'ritual', uid: e.uid, who: name });
       this.log(`The ${name} eyes your potions. Share one? (y/n)`, '#c0a0ff');
@@ -297,7 +324,7 @@ export class Game {
     if (!ent) { this.log('They have no secrets you do not already know.', '#a0a0a0'); return; }
     for (let y = ent.y - 1; y <= ent.y + 1; y++) for (let x = ent.x - 1; x <= ent.x + 1; x++) if (x >= 0 && y >= 0 && x < ow.w && y < ow.h) ow.seen[y * ow.w + x] = 1;
     const dx = ent.x - px, dy = ent.y - py, d = Math.hypot(dx, dy);
-    const dir = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8];
+    const dir = compass(dx, dy);
     this.log(`They whisper of the ${ent.name}, ${d < 25 ? 'close by' : d < 60 ? 'some way' : 'far'} to the ${dir}.`, '#ffd060');
   }
 
@@ -398,10 +425,16 @@ export class Game {
     const t = this.tileAt(nx, ny);
     if (t === 'chest_closed') {
       m.tiles[ny * m.w + nx] = 'chest_open';
-      const id = weighted(LOOT, Math.max(1, m.depth));
-      m.items.push({ id, x: nx, y: ny, qty: id === 'gold' ? int(10, 30) : 1 });
+      const fixed = m.chestLoot?.[ny * m.w + nx];
+      const id = fixed?.id ?? weighted(LOOT, Math.max(1, m.depth));
+      m.items.push({ id, x: nx, y: ny, qty: fixed?.qty ?? (id === 'gold' ? int(10, 30) : 1) });
       this.log(`You open the chest: ${ITEMS[id].name}!`, '#ffd060');
       return true;
+    }
+    if (t === 'ow_gravestone' || t === 'statue') {   // lore: bump to read (free)
+      const c = this.continent;
+      if (c.history?.rulers.length) this.read(t === 'statue' ? statueLore(c.history, c.cities, nx, ny) : gravestoneLore(c.history, c.cities, c.entrances, nx, ny));
+      return false;
     }
     if (!this.playerCanWalk(t)) { return false; }
     if (t === 'door_closed') { m.tiles[ny * m.w + nx] = 'door_open'; this.log('You open the door.'); }
@@ -478,13 +511,14 @@ export class Game {
   // ---- save / load: the world regenerates from the seed; only changed state is stored ----
   toSave(): string {
     const maps = [...this.maps.values()].map(m => ({ id: m.id, tiles: packTiles(m.tiles), seen: packBits(m.seen), entities: m.entities, items: m.items, decals: m.decals, exitUp: m.exitUp }));
-    const { seed, level, xp, gold, turn, inv, weapon, armor, shield, torchTurns, kills, player, choices, cooldowns, lastAte, rep } = this;
-    return JSON.stringify({ v: 3, seed, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|No sprite atlas)/.test(m.text)).slice(-30), maps });
+    const { seed, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, player, choices, cooldowns, lastAte, rep } = this;
+    return JSON.stringify({ v: 4, seed, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|No sprite atlas)/.test(m.text)).slice(-30), maps });
   }
 
   static fromSave(json: string): Game {
     const s = JSON.parse(json);
-    if (![1, 2, 3].includes(s.v)) throw new Error('unknown save version');
+    if (![1, 2, 3, 4].includes(s.v)) throw new Error('unknown save version');
+    // history, relic ITEMS and renamed tombs regenerate from the seed in the constructor below (ids are unchanged)
     const g = new Game(s.seed);
     for (const sm of s.maps) {
       const [entId, depth] = sm.id.split(':');
@@ -501,7 +535,8 @@ export class Game {
       }
     }
     if (s.v >= 3) { Object.assign(g.rep, s.rep); g.met = new Set(s.met ?? []); }
-    for (const k of ['player', 'level', 'xp', 'gold', 'turn', 'inv', 'weapon', 'armor', 'shield', 'torchTurns', 'kills', 'messages', 'choices', 'cooldowns', 'lastAte'] as const) if (s[k] !== undefined) (g as any)[k] = s[k];
+    g.lore = new Set(s.v >= 4 ? s.lore ?? [] : []);   // v3 -> v4: lore []
+    for (const k of ['player', 'level', 'xp', 'gold', 'turn', 'inv', 'weapon', 'armor', 'shield', 'amulet', 'torchTurns', 'kills', 'messages', 'choices', 'cooldowns', 'lastAte'] as const) if (s[k] !== undefined) (g as any)[k] = s[k];
     const p = g.player;
     p.effects ??= []; p.mutations ??= []; p.slop ??= 0; delete (p as any).hostile;
     if (s.v === 1 && s.poison > 0) p.effects.push({ id: 'poisoned', turns: s.poison, mag: 1 });   // v1 migration
@@ -518,7 +553,7 @@ export class Game {
     let lvl = this.maps.get(id);
     if (!lvl) {
       const ent = this.continent.entrances.find(e => e.id === entId)!;
-      lvl = generateLevel(this.seed, ent, depth, this.map.continentId);
+      lvl = generateLevel(this.seed, ent, depth, this.map.continentId, this.continent.history);
       this.maps.set(id, lvl);
     }
     return lvl;
@@ -575,7 +610,9 @@ export class Game {
         if (slot) slot.qty += it.qty; else this.inv.push({ id: it.id, qty: it.qty });
       }
       m.items.splice(m.items.indexOf(it), 1);
-      this.log(`You pick up ${it.id === 'gold' ? it.qty + ' ' : ''}${ITEMS[it.id].name}.`, '#e0e0a0');
+      const rid = ITEMS[it.id].relic;
+      if (rid !== undefined && this.continent.history) this.read({ text: `You hold ${ITEMS[it.id].name}. ${relicLine(this.hist, this.continent.cities, rid)}`, facts: [`r${rid}:relic`] }, '#ffd060');
+      else this.log(`You pick up ${it.id === 'gold' ? it.qty + ' ' : ''}${ITEMS[it.id].name}.`, '#e0e0a0');
     }
     return true;
   }
@@ -593,13 +630,15 @@ export class Game {
         this.log(`You ${d.kind === 'food' ? 'eat' : 'quaff'} the ${d.name}. (+${h} HP)`, '#80ff80'); consume(); return true;
       }
       case 'weapon':
-        this.weapon = slot.id; this.log(`You wield the ${d.name}${d.twoHanded ? ' in both hands' : ''}.`);
+        this.weapon = slot.id; this.log(`You wield ${the(d.name, d.relic)}${d.twoHanded ? ' in both hands' : ''}.`);
         if (d.twoHanded && this.shield && !this.muts().some(m => m.shield2h)) { this.shield = null; this.log('You sling your shield on your back.', '#a0a0a0'); }
         return true;
-      case 'armor': this.armor = slot.id; this.log(`You wear the ${d.name}.`); return true;
+      case 'armor': this.armor = slot.id; this.log(`You wear ${the(d.name, d.relic)}.`); return true;
+      case 'amulet': this.amulet = slot.id; this.log(`You put on ${d.name}.`, '#ffd060'); return true;
+      case 'book': if (d.lore && this.continent.history) this.read(bookLore(this.hist, this.continent.cities, d.lore[0], d.lore[1])); return true;   // kept, not consumed
       case 'shield':
         if (this.weapon && ITEMS[this.weapon].twoHanded && !this.muts().some(m => m.shield2h)) { this.log(`Your ${ITEMS[this.weapon].name} needs both hands.`, '#808080'); return false; }
-        this.shield = slot.id; this.log(`You strap on the ${d.name}.`); return true;
+        this.shield = slot.id; this.log(`You strap on ${the(d.name, d.relic)}.`); return true;
       case 'torch': this.torchTurns = 400; this.log('You light a torch. (+3 sight underground)', '#ffb040'); consume(); return true;
       case 'scroll': {
         const m = this.map;
@@ -675,6 +714,9 @@ export class Game {
     } else this.wander(e);
   }
 }
+
+/** 'the sword', but just "Osric's blade" for relics. */
+const the = (name: string, relic?: number) => relic === undefined ? `the ${name}` : name;
 
 function neighbourFloor(m: GameMap, i: number): boolean {
   const x = i % m.w, y = (i / m.w) | 0;

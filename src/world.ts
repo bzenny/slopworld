@@ -1,6 +1,7 @@
 // Continent overworld generation: simplex terrain, mountain range, walled cities, roads, entrances.
 import * as ROT from 'rot-js';
 import { CREATURES, City, Continent, Entity, Entrance, GameMap, Rect, SPAWNS, World, walkable } from './defs';
+import { generateHistory } from './history';
 import { bfs, chance, int, pick, RNG, weighted, withSeed } from './rng';
 
 export const OW_W = 200, OW_H = 140;
@@ -39,11 +40,14 @@ const CITY_NAMES = ['Slopholm', 'Mirebridge', 'Gristlegate', 'Ashford', 'Dunmoor
 const CONTINENT_NAMES = ['Sloppia', 'Gruelland', 'Mudvale', 'Porridgia'];
 
 export function generateWorld(seed: number): World {
-  return withSeed(seed, () => {
+  const world: World = withSeed(seed, () => {
     uidCounter = 1; usedNames.clear();
     const continent = genContinent(0);
     return { seed, continents: [continent] };
   });
+  // Phase 3: history runs after the layout on its own RNG stream; it only renames tombs (and adds church books)
+  for (const c of world.continents) c.history = generateHistory(seed, c);
+  return world;
 }
 
 function genContinent(cid: number): Continent {

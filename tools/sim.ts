@@ -1,6 +1,9 @@
 // Headless verification: world contract checks for 3 seeds + a bot that plays ~2000 turns.
 import * as ROT from 'rot-js';
-import { CREATURES, Entity, MUTATIONS, walkable } from '../src/defs';
+import { createHash } from 'crypto';
+import { CREATURES, Entity, ITEMS, MUTATIONS, walkable } from '../src/defs';
+import { rulerName } from '../src/history';
+import { bookLore, compass, gravestoneLore, relicLine, rumourLore, statueLore } from '../src/lore';
 import { generateLevel, MAX_DEPTH } from '../src/dungeon';
 import { Choice, Game } from '../src/game';
 import { bfs, DIRS8 } from '../src/rng';
@@ -86,6 +89,8 @@ for (const seed of [1, 42, 12345]) {
     if (foe && g.hasMutation('acid_spit') && !g.cooldowns.acid_spit) { g.act({ t: 'fire', dx: foe.x - p.x, dy: foe.y - p.y }); spits++; continue; }
     if (foe) { g.act({ t: 'move', dx: foe.x - p.x, dy: foe.y - p.y }); continue; }
     if (m.items.some(it => it.x === p.x && it.y === p.y)) { g.act({ t: 'pickup' }); continue; }
+    const bk = g.inv.findIndex(s => ITEMS[s.id].kind === 'book' && !g.lore.has(`r${ITEMS[s.id].lore![0]}:e${ITEMS[s.id].lore![1]}`));
+    if (bk >= 0) { g.act({ t: 'use', index: bk }); continue; }   // read new books
     const tile = m.tiles[p.y * m.w + p.x];
     if (tile === 'stairs_down') { g.act({ t: 'down' }); path = []; continue; }
     if (m.depth === MAX_DEPTH) { // climb all the way out again
@@ -114,6 +119,7 @@ for (const seed of [1, 42, 12345]) {
   console.log(`bot: 2000 steps in ${Date.now() - t0}ms, games ${games}, deaths ${deaths}, maps visited ${mapsVisited.size}, max depth ${maxDepth}, level ${g.level}, gold ${g.gold}, kills ${g.kills}, mutation picks ${picks}, spits ${spits}, slop ${g.player.slop}, mutations [${g.player.mutations}]`);
   check(picks > 0, 'bot made mutation picks');
   check(mapsVisited.size >= 3, 'bot visited several maps');
+  console.log(`P3-10 bot lore: ${g.lore.size}/${g.loreTotal()} facts known [${[...g.lore]}]`);
   console.log(`P2-9 bot final rep: ${Object.keys(g.rep).map(f => `${g.factionName(f)} ${g.effRep(f)}${g.effRep(f) !== g.baseRep(f) ? `(${g.baseRep(f)})` : ''} ${g.tier(f).name}`).join(', ')}; met [${[...g.met]}]`);
   if (!g.dead) {
     const blob = g.toSave(), g2 = Game.fromSave(blob);
@@ -223,7 +229,7 @@ const openSpot = (g: Game): void => {   // move the player to a 3x3 patch of pla
   h.addEffect(h.player, 'glowing', 33); h.addSlop(5); h.computeFov();
   const blob = h.toSave(), h2 = Game.fromSave(blob);
   check(JSON.stringify(h2.player) === JSON.stringify(h.player) && h2.map.tiles.join() === h.map.tiles.join() && h2.map.seen.join() === h.map.seen.join() && h2.cooldowns.acid_spit === h.cooldowns.acid_spit, 'save v2 round-trip (effects, mutations, slop, tiles, seen)');
-  check(JSON.parse(blob).v === 3, 'save is v3');
+  check(JSON.parse(blob).v === 4, 'save is v4');
   const fresh = new Game(1).toSave();
   console.log(`save v2: fresh overworld ${(fresh.length / 1024).toFixed(1)} KB, mutated game ${(blob.length / 1024).toFixed(1)} KB`);
   check(fresh.length < 120 * 1024, 'overworld save < 120 KB');
@@ -357,6 +363,147 @@ const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math
   const v2ok = hg.provoked === true && hg.faction === 'crown' && m2.isHostile(hg) && m2.map.entities.every(e => !('hostile' in e) && e.faction === ref.map.entities.find(x => x.uid === e.uid)?.faction && (e === hg || !e.provoked)) && JSON.stringify(m2.rep) === JSON.stringify(ref.rep);
   console.log(`P2-8a save v2->v3: hostile guard -> provoked ${hg.provoked}, ${m2.map.entities.length} entities re-factioned, rep defaults -> ${v2ok ? 'ok' : 'BAD'}`);
   check(v2ok, 'P2-8 v2 -> v3 migration');
+}
+
+// ---- Phase 3: history, lore, relics, journal (CONTRACT-v4 §6) ----
+{
+  // 1. determinism + ruler counts + reigns in sequence
+  const counts: string[] = [];
+  for (const seed of [1, 42, 12345]) {
+    const a = generateWorld(seed).continents[0], b = generateWorld(seed).continents[0];
+    const h = a.history!, tombs = a.entrances.filter(e => e.theme === 'tomb').length;
+    const seq = h.rulers.every((r, i) => r.from < r.to && (i === 0 || r.from >= h.rulers[i - 1].to));
+    check(JSON.stringify(h) === JSON.stringify(b.history), `P3-1 seed ${seed}: history deterministic`);
+    check(h.rulers.length >= Math.min(4, tombs) && h.rulers.length <= Math.min(8, tombs) && seq, `P3-1 seed ${seed}: ruler count / reigns in sequence`);
+    check(h.rulers.every(r => r.events.length >= 2 && r.events.length <= 4) && h.rulers[0].events[0].type === 'founding' && h.rulers[0].events[0].city === a.cities.findIndex(c => c.capital), `P3-1 seed ${seed}: 2-4 events, ruler 0 founds the capital`);
+    check(h.rulers.every(r => r.events.every(e => e.type !== 'war' || (e.foe !== undefined && e.foe !== r.id && h.rulers[e.foe].city === e.city))), `P3-1 seed ${seed}: wars name a real other ruler + their city`);
+    check(h.rulers.every(r => !r.events.some(e => e.type === 'pact' && e.with === 'cult') || r.death === 'slop' || r.death === 'vanished'), `P3-1 seed ${seed}: cult pacts end in slop or vanishing`);
+    counts.push(`seed ${seed}: ${h.rulers.length} rulers / ${tombs} tombs [${h.rulers.map(r => `${rulerName(r)} ${r.from}-${r.to} ${r.events.map(e => e.type + (e.with ? ':' + e.with : '')).join('+')} †${r.death}`).join('; ')}]`);
+    // 2. tombs renamed after their ruler; relics registered
+    check(h.rulers.every(r => { const t = a.entrances.find(e => e.id === r.tomb); return t?.theme === 'tomb' && t.name === `Tomb of ${rulerName(r)}`; }), `P3-2 seed ${seed}: every ruler's tomb is a real tomb named after them`);
+    check(h.rulers.every(r => ITEMS[r.relic]?.relic === r.id), `P3-2 seed ${seed}: relics in ITEMS`);
+  }
+  console.log(`P3-1 history deterministic; ${counts.join('\n      ')}`);
+  console.log('P3-2 tombs renamed: ' + generateWorld(42).continents[0].entrances.filter(e => e.theme === 'tomb').map(e => `${e.id} "${e.name}"`).join(', ') + '; relics ' + generateWorld(42).continents[0].history!.rulers.map(r => `${ITEMS[r.relic].name} [${ITEMS[r.relic].kind}: ${ITEMS[r.relic].powers}]`).join(', '));
+
+  // 3. relic placement on depth 3 of ruler 0's tomb
+  const w42 = generateWorld(42), c42 = w42.continents[0], h42 = c42.history!, r0 = h42.rulers[0];
+  const tomb0 = c42.entrances.find(e => e.id === r0.tomb)!;
+  const L = generateLevel(42, tomb0, 3, 0, h42), L0 = generateLevel(42, tomb0, 3, 0);
+  const dead = (m: typeof L) => m.entities.filter(e => e.faction === 'dead').length;
+  const relicIt = L.items.find(i => i.id === r0.relic);
+  const chestI = Object.keys(L.chestLoot ?? {}).map(Number)[0];
+  console.log(`P3-3 ${L.id} "${L.name}": relic ${relicIt ? `at ${relicIt.x},${relicIt.y} on ${L.tiles[relicIt.y * L.w + relicIt.x]}` : 'MISSING'}, undead ${dead(L0)} -> ${dead(L)}, chest ${chestI !== undefined ? `${L.tiles[chestI]} with ${L.chestLoot![chestI].qty} gold` : 'none'}, tiles unchanged elsewhere ${L.tiles.filter((t, i) => t !== L0.tiles[i]).length} diff`);
+  check(!!relicIt && walkable(L.tiles[relicIt.y * L.w + relicIt.x]) && dead(L) >= dead(L0) + 2, 'P3-3 relic on the floor of tomb depth 3, +2 undead');
+  check(chestI !== undefined && L.chestLoot![chestI].qty >= 20 && L.chestLoot![chestI].qty <= 50, 'P3-3 chest with 20-50 gold beside the relic');
+  const books = [1, 2].map(d => generateLevel(42, c42.entrances.find(e => e.theme === 'catacomb')!, d, 0, h42).items.filter(i => ITEMS[i.id]?.kind === 'book').length);
+  const churchBooks = c42.overworld.items.filter(i => ITEMS[i.id]?.kind === 'book').length;
+  check(books.every(n => n >= 1 && n <= 2) && churchBooks === c42.entrances.filter(e => e.theme === 'catacomb').length, 'P3-3 books: 1-2 per catacomb level, 1 per church');
+
+  // 4. 200 texts, no leftover symbols
+  const texts: [string, string][] = [];
+  for (const seed of [1, 42, 12345, 99]) {
+    const c = generateWorld(seed).continents[0], h = c.history!, ow = c.overworld;
+    for (let i = 0; i < ow.tiles.length; i++) if (ow.tiles[i] === 'ow_gravestone') texts.push(['gravestone', gravestoneLore(h, c.cities, c.entrances, i % ow.w, (i / ow.w) | 0).text]);
+    for (let i = 0; i < ow.tiles.length; i++) if (ow.tiles[i] === 'statue') texts.push(['statue', statueLore(h, c.cities, i % ow.w, (i / ow.w) | 0).text]);
+    for (const r of h.rulers) {
+      r.events.forEach((_, k) => texts.push(['book', bookLore(h, c.cities, r.id, k).text]));
+      for (let s = 0; s < 10; s++) texts.push(['rumour', rumourLore(h, c.cities, c.entrances, r.id, `sim${s}`, 20 + s * 20, 30 + s * 10).text]);
+      texts.push(['relic', relicLine(h, c.cities, r.id)]);
+    }
+  }
+  const bad = texts.filter(([, t]) => /#|\(\(|undefined|NaN/.test(t) || t.length < 20);
+  console.log(`P3-4 ${texts.length} texts, ${bad.length} bad${bad.length ? ': ' + bad.slice(0, 3).map(b => b[1]).join(' | ') : ''}`);
+  for (const kind of ['gravestone', 'statue', 'book', 'rumour']) console.log(`      ${kind}: "${texts.find(t => t[0] === kind)?.[1]}"`);
+  check(texts.length >= 200 && !bad.length && ['gravestone', 'statue', 'book', 'rumour'].every(k => texts.some(t => t[0] === k)), 'P3-4 200+ texts with no leftover symbols');
+  const g1 = gravestoneLore(h42, c42.cities, c42.entrances, 10, 10).text;
+  check(g1 === gravestoneLore(h42, c42.cities, c42.entrances, 10, 10).text, 'P3-4 same source, same words');
+
+  // 5. rumours point the right way
+  const rg = new Game(42);
+  const speaker = rg.map.entities.find(e => e.kind === 'townsfolk')!;
+  let dirOk = 0, dirN = 0, sample = '';
+  for (let i = 0; i < 12; i++) {
+    const l = rg.rumour(speaker), r = rg.hist.rulers[+l.facts[0].slice(1).split(':')[0]], t = rg.continent.entrances.find(e => e.id === r.tomb)!;
+    const want = compass(t.x - speaker.x, t.y - speaker.y);
+    dirN++; if (l.text.includes(` ${want}`) && !['north', 'south', 'east', 'west'].some(d => d !== want && new RegExp(`(^|[^-])\\b${d}\\b(?!-)`).test(l.text.replace(want, '')))) dirOk++;
+    sample ||= `"${l.text}" (speaker ${speaker.x},${speaker.y} -> ${t.id} ${t.x},${t.y}: ${want})`;
+  }
+  console.log(`P3-5 rumour directions ${dirOk}/${dirN}: ${sample}`);
+  check(dirOk === dirN, 'P3-5 rumour compass direction matches speaker -> tomb');
+  const chatG = new Game(42); const tf = chatG.map.entities.find(e => e.kind === 'townsfolk')!; adjacentTo(chatG, tf);
+  let heard = 0; for (let i = 0; i < 20; i++) { const n0 = chatG.messages.length; chatG.act({ t: 'chat', dx: tf.x - chatG.player.x, dy: tf.y - chatG.player.y }); while (chatG.pendingChoice) chatG.act({ t: 'choose', index: 1 }); if (chatG.messages.slice(n0).some(m => m.text.includes('Tomb of'))) heard++; adjacentTo(chatG, tf); }
+  console.log(`P3-5b chat: ${heard}/20 chats were rumours, lore ${chatG.lore.size}`);
+  check(heard > 3 && heard < 17, 'P3-5b ~50% of townsfolk chats are rumours');
+
+  // 6. relic powers
+  let battle: { seed: number; rid: number } | null = null, pactD: { seed: number; rid: number } | null = null;
+  for (let seed = 1; seed < 400 && (!battle || !pactD); seed++) {
+    const h = generateWorld(seed).continents[0].history!;
+    for (const r of h.rulers) {
+      if (!battle && r.death === 'battle' && ITEMS[r.relic].powers!.includes('might')) battle = { seed, rid: r.id };
+      if (!pactD && ITEMS[r.relic].powers!.includes('dead_pact')) pactD = { seed, rid: r.id };
+    }
+  }
+  check(!!battle && !!pactD, 'P3-6 found battle-death and dead-pact relics');
+  if (battle) {
+    const g = new Game(battle.seed), r = g.hist.rulers[battle.rid], it = ITEMS[r.relic];
+    g.inv.push({ id: r.relic, qty: 1 });
+    const slotKey = ({ weapon: 'weapon', armor: 'armor', shield: 'shield', amulet: 'amulet' } as const)[it.kind as 'weapon'];
+    const base = it.kind === 'amulet' ? null : r.relicBase;
+    if (base) { g.inv.push({ id: base, qty: 1 }); g.act({ t: 'use', index: g.inv.length - 1 }); }
+    const atk0 = g.atk;
+    g.act({ t: 'use', index: g.inv.findIndex(s => s.id === r.relic) });
+    console.log(`P3-6a seed ${battle.seed} ${rulerName(r)} (†battle) ${it.name} [${it.kind}: ${it.powers}] in ${slotKey}: atk ${atk0} (plain ${base ?? 'nothing'}) -> ${g.atk}`);
+    check((g as any)[slotKey] === r.relic && g.atk === atk0 + 2, 'P3-6 battle relic: +2 atk over its base item');
+  }
+  if (pactD) {
+    const g = new Game(pactD.seed), r = g.hist.rulers[pactD.rid], it = ITEMS[r.relic];
+    openSpot(g); g.map.entities = g.map.entities.filter(e => !near(e, g.player, 20)); const sk = spawnNear(g, 'skeleton'); const h0 = g.isHostile(sk);
+    g.inv.push({ id: r.relic, qty: 1 }); g.act({ t: 'use', index: g.inv.length - 1 });
+    const hp0 = g.player.hp; for (let i = 0; i < 10; i++) g.act({ t: 'wait' });
+    console.log(`P3-6b seed ${pactD.seed} ${it.name} [${it.powers}]: skeleton hostile ${h0} -> ${g.isHostile(sk)}, dead effRep ${g.effRep('dead')} (base ${g.baseRep('dead')}), hp ${hp0} -> ${g.player.hp}`);
+    check(h0 && !g.isHostile(sk) && g.player.hp >= hp0, 'P3-6 dead-pact relic: skeletons non-hostile');
+  }
+  { // the remaining powers, applied straight from the table
+    const g = new Game(3); openSpot(g); ITEMS.__sim_relic = { name: 'sim relic', glyph: '"', fg: '#ffd060', kind: 'amulet', relic: 0, powers: ['purity', 'antidote'] };
+    g.inv.push({ id: '__sim_relic', qty: 1 }); g.act({ t: 'use', index: g.inv.length - 1 });
+    g.addSlop(10); g.addEffect(g.player, 'poisoned', 5);
+    check(g.player.slop === 5 && !g.hasEffect(g.player, 'poisoned'), 'P3-6c purity halves slop, antidote blocks poison');
+    delete ITEMS.__sim_relic; g.amulet = null;
+  }
+
+  // 7. journal: reading a book adds its fact
+  const jg = new Game(42); const jr = jg.hist.rulers[1] ?? jg.hist.rulers[0];
+  const bid = Object.keys(ITEMS).find(id => ITEMS[id].kind === 'book' && ITEMS[id].lore?.[0] === jr.id && id.startsWith('book_42_0_'))!;
+  jg.inv.push({ id: bid, qty: 1 });
+  const n0 = jg.lore.size, key = `r${jr.id}:e${ITEMS[bid].lore![1]}`;
+  jg.act({ t: 'use', index: jg.inv.length - 1 });
+  console.log(`P3-7 read "${ITEMS[bid].name}": "${jg.messages[jg.messages.length - 2].text}" -> lore ${n0} -> ${jg.lore.size}/${jg.loreTotal()} (has ${key}: ${jg.lore.has(key)}), book kept ${jg.inv.some(s => s.id === bid)}`);
+  check(jg.lore.has(key) && jg.lore.size === n0 + 1 && jg.inv.some(s => s.id === bid), 'P3-7 book adds its fact key and is kept');
+
+  // 8. v0.4 overworld unchanged (seed 42)
+  const c8 = generateWorld(42).continents[0];
+  const hash = createHash('sha1').update(c8.overworld.tiles.join(',') + '#' + c8.entrances.map(e => `${e.id}:${e.theme}:${e.x},${e.y}`).join('|')).digest('hex').slice(0, 12);
+  const ents = c8.overworld.entities.map(e => `${e.kind}@${e.x},${e.y}`).join('|');
+  console.log(`P3-8 seed 42 overworld hash ${hash} (expected 7e929f514c1c), ${c8.overworld.entities.length} creatures`);
+  check(hash === '7e929f514c1c', 'P3-8 world layout unchanged from v0.4');
+  check(ents === generateWorld(42).continents[0].overworld.entities.map(e => `${e.kind}@${e.x},${e.y}`).join('|'), 'P3-8 creature spawns stable');
+
+  // 9. save v4 round trip + v3 / v1 migrations
+  const sg = new Game(42); const sr = sg.hist.rulers[0];
+  sg.inv.push({ id: sr.relic, qty: 1 }); sg.act({ t: 'use', index: sg.inv.length - 1 });
+  sg.read(bookLore(sg.hist, sg.continent.cities, sr.id, 0)); sg.lore.add(`r${sr.id}:relic`);
+  const slot = (['weapon', 'armor', 'shield', 'amulet'] as const).find(k => sg[k] === sr.relic)!;
+  const sblob = sg.toSave(), sg2 = Game.fromSave(sblob);
+  const v4ok = JSON.parse(sblob).v === 4 && [...sg2.lore].join() === [...sg.lore].join() && sg2[slot] === sr.relic && sg2.atk === sg.atk && sg2.def === sg.def;
+  const v3 = JSON.parse(sblob); v3.v = 3; delete v3.lore; delete v3.amulet; if (slot === 'amulet') v3.inv = v3.inv.filter((s: { id: string }) => s.id !== sr.relic);
+  for (const sm of v3.maps) for (const it of sm.items) if (ITEMS[it.id]?.kind === 'book') it.id = 'scroll';   // v3 worlds had no books
+  const sg3 = Game.fromSave(JSON.stringify(v3));
+  const v3ok = sg3.lore.size === 0 && sg3.amulet === null && sg3.continent.entrances.find(e => e.id === sr.tomb)!.name === `Tomb of ${rulerName(sr)}`;
+  console.log(`P3-9 save v4: lore ${sg2.lore.size}, ${slot} ${ITEMS[sg2[slot]!].name} -> ${v4ok ? 'ok' : 'BAD'}; v3 -> v4: lore [] ${v3ok ? 'ok' : 'BAD'} (tomb renamed on load); v1 -> v4 covered above`);
+  check(v4ok, 'P3-9 save v4 round trip keeps lore + equipped relic');
+  check(v3ok, 'P3-9 v3 -> v4 migration');
 }
 
 if (failures) throw new Error(`SIM FAILED: ${failures} check(s)`);

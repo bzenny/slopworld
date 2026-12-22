@@ -1,17 +1,19 @@
 // Themed dungeon levels built from rot.js map generators. Deterministic from seed + entrance id + depth.
 import * as ROT from 'rot-js';
 import { Entrance, GameMap, LOOT, SPAWNS, THEME, Theme, walkable } from './defs';
+import { bookId, History } from './history';
 import { bfs, chance, DIRS8, hashSeed, int, pick, weighted, withSeed } from './rng';
 import { makeCreature, newMap } from './world';
 
 export const MAX_DEPTH = 3;
 export const levelId = (entranceId: string, depth: number) => `${entranceId}:${depth}`;
 
-export function generateLevel(worldSeed: number, ent: Entrance, depth: number, continentId: number): GameMap {
-  return withSeed(hashSeed(worldSeed, ent.id, depth), () => build(ent, depth, continentId));
+/** `hist` adds Phase 3 lore (books, the relic); everything before it is unchanged from v0.4. */
+export function generateLevel(worldSeed: number, ent: Entrance, depth: number, continentId: number, hist?: History): GameMap {
+  return withSeed(hashSeed(worldSeed, ent.id, depth), () => build(ent, depth, continentId, hist));
 }
 
-function build(ent: Entrance, depth: number, continentId: number): GameMap {
+function build(ent: Entrance, depth: number, continentId: number, hist?: History): GameMap {
   const theme: Theme = ent.theme;
   const th = THEME[theme];
   const size: Record<Theme, [number, number]> = { sewer: [64, 40], catacomb: [60, 40], tomb: [40, 28], tunnel: [64, 40], cave: [70, 45] };
@@ -125,5 +127,27 @@ function build(ent: Entrance, depth: number, continentId: number): GameMap {
     const [x, y] = takeSpot();
     if (DIRS8.every(([dx, dy]) => walkable(at(x + dx, y + dy)))) { set(x, y, 'chest_closed'); n++; }
   }
+  // ---- Phase 3: books in catacombs and tombs; the ruler's relic at the bottom of their tomb ----
+  if (!hist?.rulers.length || (theme !== 'catacomb' && theme !== 'tomb')) return m;
+  const owner = hist.rulers.find(r => r.tomb === ent.id);
+  for (let n = int(1, 2); n > 0 && free.length; n--) {
+    const r = owner && chance(0.6) ? owner : pick(hist.rulers);
+    const [x, y] = takeSpot(); m.items.push({ id: bookId(hist, r.id, int(0, r.events.length - 1)), x, y, qty: 1 });
+  }
+  if (!owner || depth !== MAX_DEPTH) return m;
+  const open = (i: number) => m.tiles[i] === th.floor && dist[i] > 0 && !m.items.some(it => it.y * W + it.x === i) && !m.entities.some(e => e.y * W + e.x === i);
+  const roomTiles = (r: R) => { const out: number[] = []; for (let y = r.getTop(); y <= r.getBottom(); y++) for (let x = r.getLeft(); x <= r.getRight(); x++) if (open(y * W + x)) out.push(y * W + x); return out; };
+  const room = rooms.map(r => ({ r, tiles: roomTiles(r) })).filter(o => o.tiles.length)
+    .sort((a, b) => Math.max(...b.tiles.map(i => dist[i])) - Math.max(...a.tiles.map(i => dist[i])))[0];   // farthest room from the stairs
+  const [rcx, rcy] = room ? room.r.getCenter() : [far % W, (far / W) | 0];
+  const cands = (room ? room.tiles : reachable.filter(open)).sort((a, b) => Math.hypot(a % W - rcx, ((a / W) | 0) - rcy) - Math.hypot(b % W - rcx, ((b / W) | 0) - rcy));
+  const ri = cands[0] ?? far, rx = ri % W, ry = (ri / W) | 0;
+  m.items.push({ id: owner.relic, x: rx, y: ry, qty: 1 });
+  // a chest of gold beside it (never blocking), and two extra undead guards nearby
+  const cheb = (i: number) => Math.max(Math.abs(i % W - rx), Math.abs(((i / W) | 0) - ry));
+  const near = reachable.filter(i => i !== ri && open(i)).sort((a, b) => cheb(a) - cheb(b));
+  const ci = near.find(i => cheb(i) <= 2 && DIRS8.every(([dx, dy]) => walkable(at(i % W + dx, ((i / W) | 0) + dy)))) ?? near.find(i => cheb(i) === 1);   // bumping opens it anyway
+  if (ci !== undefined) { m.tiles[ci] = 'chest_closed'; (m.chestLoot ??= {})[ci] = { id: 'gold', qty: int(20, 50) }; }
+  for (const i of near.filter(i => i !== ci && m.tiles[i] === th.floor).slice(0, 2)) m.entities.push(makeCreature(pick(['skeleton', 'zombie', 'ghoul']), i % W, (i / W) | 0, depth));
   return m;
 }

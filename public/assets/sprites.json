@@ -54,7 +54,9 @@
   "dawn_items_flesh": "assets/sheets/dawnlike/Items/Flesh.png",
   "dawn_objects_effect0": "assets/sheets/dawnlike/Objects/Effect0.png",
   "dawn_objects_effect1": "assets/sheets/dawnlike/Objects/Effect1.png",
-  "custom": "assets/sheets/custom/custom.png"
+  "custom": "assets/sheets/custom/custom.png",
+  "dawn_items_book": "assets/sheets/dawnlike/Items/Book.png",
+  "dawn_items_amulet": "assets/sheets/dawnlike/Items/Amulet.png"
  },
  "sprites": {
   "ow_grass": {
@@ -970,6 +972,16 @@
      "tint": "#70e050"
     }
    ]
+  },
+  "book": {
+   "sheet": "dawn_items_book",
+   "x": 0,
+   "y": 0
+  },
+  "relic_amulet": {
+   "sheet": "dawn_items_amulet",
+   "x": 4,
+   "y": 0
   }
  }
 }

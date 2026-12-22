@@ -42,4 +42,18 @@ None yet.
     - Priests never turn hostile from reputation alone, so cleansing stays reachable.
     - Tier-change messages appear only for factions the player has met.
   - Shift+direction makes a deliberate attack that hits anyone, peaceful or not. Bumping into a peaceful creature still swaps places, and swinging at an empty square costs no turn. The sim check P2-5b covers it.
-- **Next:** Phase 3, generated history and lore with Tracery (see `PLAN-QUD-LAYER.md`).
+- **v0.5 (Phase 3, history & lore):**
+  - Built from `CONTRACT-v4.md`. `src/history.ts` generates rulers, events, deaths and tombs on its own RNG stream. The seed-42 overworld hash `7e929f514c1c` is unchanged, and tombs are renamed after their rulers.
+  - `tracery-grammar` (ISC) is seeded via `setRng`, and the text comes from 4 sources:
+    - gravestones and statues (read by bumping them)
+    - books
+    - 50% of townsfolk chats are rumours that give the real direction to a tomb
+  - Each ruler has a relic on depth 3 of their tomb, with powers taken from their history. The journal is on `q` (the agent had taken `j`; the coordinator moved it back so `j` stays vi-down), and the sidebar shows a lore count.
+  - Save v4.
+  - Sim: 223 texts, 0 bad, and all 10 checks pass.
+  - Coordinator fixes: the journal key, and the message log now word-wraps (long lore lines were being cut off).
+  - **Gaps:**
+    - v0.4 places only 3 tombs, so there are 3 rulers per world rather than 4–8. Adding tombs would change the layout.
+    - The journal isn't paged.
+    - The bot never reads lore.
+- **Next:** Phase 4, talk & quests (see `PLAN-QUD-LAYER.md`).

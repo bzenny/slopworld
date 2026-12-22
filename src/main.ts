@@ -54,7 +54,7 @@ addEventListener('keydown', ev => {
   }
   if (r.overlay) {
     if (r.overlay === 'inv' && /^[a-z]$/.test(key)) { game.act({ t: 'use', index: key.charCodeAt(0) - 97 }); r.overlay = null; }
-    else if (key === 'Escape' || key === r.overlay[0] || key === '?' || key === 'i' || key === 'm' || key === 'v') r.overlay = null;
+    else if (key === 'Escape' || key === r.overlay[0] || key === '?' || key === 'i' || key === 'm' || key === 'v' || key === 'q') r.overlay = null;
     ev.preventDefault(); r.draw(game); return;
   }
   let cmd: Cmd | null = null;
@@ -74,6 +74,7 @@ addEventListener('keydown', ev => {
   }
   else if (key === 'c') { aiming = 'chat'; r.hint = 'Chat: which direction? (Esc cancels)'; }
   else if (key === 'v') r.overlay = 'rep';
+  else if (key === 'q') r.overlay = 'journal';   // q: journal (lore now, quests in Phase 4); j stays vi-down
   else if (key === 'i') r.overlay = 'inv';
   else if (key === 'm') r.overlay = 'map';
   else if (key === '?') r.overlay = 'help';
