@@ -72,4 +72,21 @@ npm run dev        # http://127.0.0.1:5317/?seed=42
 
 - **Art:** DawnLike 16x16 Universal Rogue-like Tileset v1.81 by **DragonDePlatino**, palette by **DawnBringer**. Licensed CC-BY 4.0. Full details are in [`public/assets/CREDITS.md`](public/assets/CREDITS.md).
 - **Libraries:** [rot.js](https://github.com/ondras/rot.js) (BSD-3-Clause) and [tracery-grammar](https://github.com/v21/tracery) (ISC).
-- The game code was built with Claude Code as part of the MasterSys workspace.
+- **Programmed by** Claude Code. **Driven by** Thomas Hogan. **Initiated under** Kitworth.Studio.
+
+## Creation notes
+
+SlopWorld went from a one-paragraph pitch to v0.7.1 on December 22–23, 2026.
+
+- **How it was built:** a coordinator wrote a contract for each phase, and agent teams built them.
+- **The phases, in order:**
+  1. a minimal playable core, then a polish pass
+  2. speed-based turns and status effects
+  3. factions and reputation
+  4. generated history and lore
+  5. talking, shops and quests
+  6. unidentified items, skills and crafting
+- **Borrowed, not reinvented:** the art (DawnLike) and the engine pieces (rot.js, Tracery) come from open projects.
+- **Testing:** each phase was checked by a headless test suite, a balance harness and an in-browser autoplayer. After the autoplayer's final pass, it was played by hand.
+
+It is the first game made in the MasterSys workspace.
