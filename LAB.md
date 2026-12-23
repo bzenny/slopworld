@@ -115,4 +115,33 @@ None yet.
   - **Gaps:**
     - Mutagen uses the first potion in the pack.
     - Merchants won't touch unknown items.
-- **Next:** all 5 Qud-layer phases are done. Candidates are a hand play-through for feel, multiple continents, and more tombs so there are 4–8 rulers per world.
+- **v0.7.1 (final play pass for this stage):**
+  - **Tooling:** new `tools/autoplay.ts`, an in-browser autoplayer that drives the real game.
+    - It fights, loots, rests, eats, equips better gear and heals at 40% HP.
+    - Loading it: `(await import('/tools/autoplay.ts')).install(game)`.
+  - **Runs:** I played full campaigns (sewer → tunnel → catacomb → tomb → Great Cave) on several seeds, plus many sewer-only runs.
+  - **Findings and fixes:**
+    1. **First quest too hard:** the first job offered was "recover a relic" (depth-3 tomb) at level 1. A city's first job is now clear_nest or cure.
+    2. **Slop too fast:** slop went 0 → 100% inside sewer depth 1, so all 5 mutations came before level 2. Changes:
+       - Sludge is now 1 slop at a 15% chance per turn (was 3 every turn).
+       - Slimy hits add slop 30% of the time; slime and ooze add 1 (was 2) and cultists add 2 (was 3).
+       - Result: a full sewer now leaves the player at 23–87% slop (median about 62), depending on how much they fight slimes.
+    3. **Kill drops stacked:** non-gold kill drops came in stacks of 2–8 (6 chain mails, 5 potions from a slime). This bug dates back to v0.1. Only gold stacks now.
+    4. **Disliked lockout:** at Disliked (for example from slop 80) the town offered only Bye. That meant no quest turn-in and, worse, no priest cleanse. Turn-in, hand-over, keep and cleanse are now available whatever the tier.
+    5. **Blocking talkers:** merchants, priests and quest-givers blocked lanes, because bumping them talks. A second bump on the same person now swaps places.
+    6. **Resting was free:** potions piled up (9 unused at the boss). Added a hunger clock:
+       - Hungry after 1,500 turns without food: no natural healing.
+       - Starving after 2,500: lose 1 HP every 20 turns.
+       - Rations reset it. You start with 2.
+       - The sidebar shows the state, and the help screen explains it.
+       - Old saves load as fed.
+  - **Campaign results:**
+    - The boss was slain at L7–8 around turn 8,000–11,000.
+    - Level curve: sewer about L4, tunnel L5–6, catacomb/tomb L6–7, Great Cave L8.
+    - Gold builds up unspent (about 250–350 by the end).
+  - **Checks:** sim has 3 new checks (hunger, second bump swaps, first job is easy). Sim and build pass, and the world hash is unchanged.
+  - **Still open:**
+    - The same lore book can spawn several times on one level.
+    - Gold has no late-game use.
+    - The sim's random bot now dies more often, because the drop fix removed free potion stacks.
+- **Next:** see `ROADMAP.md`.

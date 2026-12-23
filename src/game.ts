@@ -1,6 +1,6 @@
 // Game state + turn loop (player acts, then monsters act). No DOM: the sim drives this headless.
 import * as ROT from 'rot-js';
-import { CREATURES, EFFECTS, Effect, Entity, factionDef, FACTIONS, GameMap, ITEMS, LABEL_SYLLABLES, LOOT, Mods, MUTATIONS, MutationDef, opaque, POTION_LOOKS, RECIPES, RELIC_POWERS, RelicPower, SKILLS, SLOP_DEAL_FROM, repTier, SLOP_THRESHOLDS, THEME, TILE_SLOP, TILES, walkable, World } from './defs';
+import { CREATURES, EFFECTS, Effect, Entity, factionDef, FACTIONS, GameMap, ITEMS, LABEL_SYLLABLES, LOOT, Mods, MUTATIONS, MutationDef, opaque, POTION_LOOKS, RECIPES, RELIC_POWERS, RelicPower, SKILLS, SLOP_DEAL_FROM, SLOP_HIT_CHANCE, repTier, SLOP_THRESHOLDS, THEME, TILE_SLOP, TILES, walkable, World } from './defs';
 import { generateLevel, levelId, MAX_DEPTH } from './dungeon';
 import { bookLore, compass, factLine, gravestoneLore, Lore, relicLine, rulerFacts, rumourLore, statueLore } from './lore';
 import { bfs, chance, DIRS8, hashSeed, int, pick, RNG, weighted, withSeed } from './rng';
@@ -31,6 +31,8 @@ export interface Msg { text: string; color: string; }
 const BONY = new Set(['skeleton', 'zombie', 'ghoul', 'wraith']);
 const SPLAT = new Set(['bat', 'slime', 'green_ooze', 'spider']);
 
+export const HUNGRY_AFTER = 1500, STARVING_AFTER = 2500;
+
 export class Game {
   world: World;
   maps = new Map<string, GameMap>();
@@ -53,6 +55,9 @@ export class Game {
   lore = new Set<string>();                   // known history facts: r2:e1, r2:death, r2:tomb, r2:relic
   quests: Quest[] = [];                       // v5: active, done and failed
   questCounts: Record<number, number> = {};   // v5: quests finished per city (the offer sequence index)
+  lastBumpTalk = -1;
+  /** fed -> hungry (no natural healing) -> starving (lose 1 HP every 20 turns). Rations reset it. */
+  hungerState(): 'fed' | 'hungry' | 'starving' { const t = this.turn - this.lastAte; return t >= STARVING_AFTER ? 'starving' : t >= HUNGRY_AFTER ? 'hungry' : 'fed'; }   // uid of the talker just bumped: a second bump swaps places
   shopState: Record<number, ShopState> = {};  // v5: per merchant uid, items bought since the last restock
   known = new Set<string>(['potion_red', 'potion_green']);   // v6: identified kinds (ident items only)
   skills: Record<string, number> = {};        // v6: skill id -> rank
@@ -75,7 +80,7 @@ export class Game {
     this.player = { uid: 0, kind: 'player', x: cap.center[0], y: cap.center[1], hp: pd.hp, maxHp: pd.hp, atk: pd.atk, def: pd.def, xp: 0, awake: true, effects: [], mutations: [], slop: 0 };
     for (const f of Object.keys(FACTIONS)) if (f !== 'town') this.rep[f] = FACTIONS[f].rep;
     cont.cities.forEach((_, i) => { this.rep[`town:${i}`] = FACTIONS.town.rep; });
-    this.inv.push({ id: 'dagger', qty: 1 }, { id: 'leather_armor', qty: 1 }, { id: 'potion_red', qty: 2 }, { id: 'torch', qty: 1 });
+    this.inv.push({ id: 'dagger', qty: 1 }, { id: 'leather_armor', qty: 1 }, { id: 'potion_red', qty: 2 }, { id: 'torch', qty: 1 }, { id: 'food', qty: 2 });
     this.weapon = 'dagger'; this.armor = 'leather_armor';
     this.log(`Welcome to SlopWorld. You stand in ${cap.name}, capital of ${cont.name}.`, '#ffd060');
     this.log('Sewers lie beneath the grates, catacombs below the church. Press ? for help.', '#c0c0c0');
@@ -521,10 +526,13 @@ export class Game {
     this.tickEffects(p);
     if (this.dead) return;
     const regen = Math.min(12, ...this.muts().map(m => m.regenEvery ?? 12));
-    if (!hurting && this.turn % regen === 0 && p.hp < p.maxHp) p.hp++;
+    const hunger = this.hungerState();   // play-test v0.7.1: resting was free, so potions piled up unused
+    if (!hurting && hunger === 'fed' && this.turn % regen === 0 && p.hp < p.maxHp) p.hp++;
+    if (hunger === 'starving' && this.turn % 20 === 0) { this.log('You are starving.', '#ff8080'); this.hurt(p, 1, 'starvation'); if (this.dead) return; }
+    if (hunger !== 'fed' && this.turn - this.lastAte === HUNGRY_AFTER) this.log('You are hungry. You will not heal until you eat.', '#ffb060');
     for (const m of this.muts()) { m.onTurn?.(this); if (this.dead) return; }
     const ts = TILE_SLOP[this.tileAt(p.x, p.y)];
-    if (ts?.perTurn) this.addSlop(ts.perTurn);
+    if (ts?.perTurn && chance(ts.perTurnChance ?? 1)) this.addSlop(ts.perTurn);
     this.computeFov();
     this.runScheduler();
     this.computeFov();
@@ -534,9 +542,13 @@ export class Game {
     const p = this.player, m = this.map;
     const nx = p.x + dx, ny = p.y + dy;
     const target = this.entityAt(nx, ny);
+    if (!target) this.lastBumpTalk = -1;
     if (target) {
       if (this.isHostile(target)) { this.attack(p, target); return true; }
-      if (target.kind === 'merchant' || target.kind === 'priest' || target.giver) { openTalk(this, target); return false; }   // v5: bump to talk (free)
+      if ((target.kind === 'merchant' || target.kind === 'priest' || target.giver) && this.lastBumpTalk !== target.uid) {   // v5: bump to talk (free)
+        this.lastBumpTalk = target.uid; openTalk(this, target); return false;   // bumping the same person again swaps (play-test v0.7.1: talkers blocked lanes)
+      }
+      this.lastBumpTalk = -1;
       const swapFrom = target.faction ? factionDef(target.faction)?.swapFrom : undefined;
       if (swapFrom !== undefined && this.effRep(target.faction!) < swapFrom) { this.log(`The ${CREATURES[target.kind].name} does not make way for you.`, '#a0a0a0'); return false; }
       // peaceful: swap places
@@ -596,7 +608,7 @@ export class Game {
     this.fx.push(d.y * this.map.w + d.x);
     if (chance(0.3)) this.decal(d.x, d.y, 'blood');
     this.log(`${an} hit${a === this.player ? '' : 's'} ${dn} for ${dmg}.`, a === this.player ? '#e0e0e0' : '#ff8080');
-    if (d === this.player && CREATURES[a.kind].slopHit && d.hp > 0) this.addSlop(CREATURES[a.kind].slopHit!);
+    if (d === this.player && CREATURES[a.kind].slopHit && d.hp > 0 && chance(SLOP_HIT_CHANCE)) this.addSlop(CREATURES[a.kind].slopHit!);
     if (d.hp <= 0) {
       if (d === this.player) { this.dead = true; this.killedBy = CREATURES[a.kind].name; this.log('You die...', '#ff2020'); return; }
       this.kill(d, a === this.player);
@@ -625,7 +637,7 @@ export class Game {
       else if (wasHostile && fd?.bounty) this.changeRep('crown', fd.bounty, 50);
     }
     if (d.kind === 'cultist' && hashSeed(this.seed, 'jar', this.map.id, d.uid, this.turn) % 100 < 30) this.map.items.push({ id: 'slop_jar', x: d.x, y: d.y, qty: 1 });   // v6: own stream
-    if (chance(0.25)) this.map.items.push({ id: chance(0.5) ? 'gold' : weighted(LOOT, Math.max(1, this.map.depth)), x: d.x, y: d.y, qty: int(2, 8) });
+    if (chance(0.25)) { const id = chance(0.5) ? 'gold' : weighted(LOOT, Math.max(1, this.map.depth)); this.map.items.push({ id, x: d.x, y: d.y, qty: id === 'gold' ? int(2, 8) : 1 }); }   // play-test v0.7.1: non-gold drops came in stacks of 2-8
     if (d.kind === 'axolotl_king') this.log('The Axolotl King is slain! The caves fall silent.', '#ff80c0');
     this.gainXp(d.xp);
   }
@@ -650,7 +662,7 @@ export class Game {
   toSave(): string {
     const maps = [...this.maps.values()].map(m => ({ id: m.id, tiles: packTiles(m.tiles), seen: packBits(m.seen), entities: m.entities, items: m.items, decals: m.decals, exitUp: m.exitUp }));
     const { seed, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, player, choices, cooldowns, lastAte, rep, quests, questCounts, shopState, skills } = this;
-    return JSON.stringify({ v: 6, seed, known: [...this.known], skills, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], quests, questCounts, shopState, messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|No sprite atlas)/.test(m.text)).slice(-30), maps });
+    return JSON.stringify({ v: 6, hunger: 1, seed, known: [...this.known], skills, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], quests, questCounts, shopState, messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|No sprite atlas)/.test(m.text)).slice(-30), maps });
   }
 
   static fromSave(json: string): Game {
@@ -680,6 +692,7 @@ export class Game {
     for (const k of ['player', 'level', 'xp', 'gold', 'turn', 'inv', 'weapon', 'armor', 'shield', 'amulet', 'torchTurns', 'kills', 'messages', 'choices', 'cooldowns', 'lastAte'] as const) if (s[k] !== undefined) (g as any)[k] = s[k];
     const p = g.player;
     p.effects ??= []; p.mutations ??= []; p.slop ??= 0; delete (p as any).hostile;
+    if (!s.hunger) g.lastAte = Math.max(g.lastAte ?? 0, g.turn - 200);   // saves from before the hunger clock (v0.7.1) start fed
     if (s.v === 1 && s.poison > 0) p.effects.push({ id: 'poisoned', turns: s.poison, mag: 1 });   // v1 migration
     g.map = g.maps.get(s.mapId)!;
     g.checkTiers(true);

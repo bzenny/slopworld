@@ -530,7 +530,11 @@ const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math
   const findOffer = (tpl: string): { g: Game; e: Entity; seed: number } => {
     for (let seed = 40; seed < 120; seed++) {
       const g = new Game(seed);
-      for (const e of givers(g)) if (questOffer(g, giverCity(e))?.tpl === tpl) return { g, e, seed };
+      for (const e of givers(g)) for (const k of [0, 1, 2, 3]) {   // first offers are easy jobs (v0.7.1), so look further down each city's sequence
+        g.questCounts[giverCity(e)] = k;
+        if (questOffer(g, giverCity(e))?.tpl === tpl) return { g, e, seed };
+        g.questCounts[giverCity(e)] = 0;
+      }
     }
     throw new Error(`no ${tpl} offer found`);
   };
@@ -867,4 +871,29 @@ const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math
 }
 
 if (failures) throw new Error(`SIM FAILED: ${failures} check(s)`);
+// ---- v0.7.1 play-test fixes ----
+{
+  const h = new Game(31);
+  check(h.inv.some(s => s.id === 'food' && s.qty === 2), 'v0.7.1 start with 2 rations');
+  h.player.hp = 10; h.turn = 1499; h.lastAte = 0; h.act({ t: 'wait' });
+  const hungry = h.hungerState(), hp1 = h.player.hp;
+  for (let i = 0; i < 60; i++) h.act({ t: 'wait' });
+  const noHeal = h.player.hp <= hp1;
+  h.turn = 2500; h.player.hp = 20; for (let i = 0; i < 40; i++) h.act({ t: 'wait' });
+  const starving = h.hungerState(), lost = 20 - h.player.hp;
+  h.act({ t: 'use', index: h.inv.findIndex(s => s.id === 'food') });
+  console.log(`v0.7.1 hunger: ${hungry} at 1500, no healing ${noHeal}, ${starving} lost ${lost} hp in 40 turns, after eating ${h.hungerState()}`);
+  check(hungry === 'hungry' && noHeal && starving === 'starving' && lost >= 1 && h.hungerState() === 'fed', 'v0.7.1 hunger clock');
+  const b = new Game(32); const m = b.map.entities.find(e => e.kind === 'merchant')!;
+  adjacentTo(b, m); const [dx, dy] = [m.x - b.player.x, m.y - b.player.y];
+  b.act({ t: 'move', dx, dy }); const talked = b.pendingChoice?.kind === 'talk';
+  while (b.pendingChoice) b.act({ t: 'choose', index: ((b.pendingChoice as any).options?.length ?? 1) - 1 });
+  const [px, py] = [b.player.x, b.player.y]; b.act({ t: 'move', dx, dy });
+  console.log(`v0.7.1 bump merchant: talk ${talked}, second bump swapped ${b.player.x !== px || b.player.y !== py}`);
+  check(talked && (b.player.x !== px || b.player.y !== py), 'v0.7.1 second bump on a talker swaps');
+  const q = new Game(33); const city = 0;
+  console.log(`v0.7.1 first offer in each city: ${q.continent.cities.map((_, c) => questOffer(q, c)?.tpl).join(',')}`);
+  check(q.continent.cities.every((_, c) => ['clear_nest', 'cure'].includes(questOffer(q, c)?.tpl ?? 'none')), 'v0.7.1 first job is easy');
+  void city;
+}
 console.log('SIM OK');

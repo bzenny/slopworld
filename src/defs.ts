@@ -103,8 +103,8 @@ export const CREATURES: Record<string, CreatureDef> = {
   rat: { name: 'rat', glyph: 'r', fg: '#a08060', hp: 4, atk: 2, def: 0, xp: 2, faction: 'gutter', speed: 120 },
   giant_rat: { name: 'giant rat', glyph: 'R', fg: '#c09070', hp: 8, atk: 3, def: 0, xp: 4, faction: 'gutter' },
   bat: { name: 'bat', glyph: 'b', fg: '#a070a0', hp: 5, atk: 2, def: 0, xp: 3, faction: 'beasts', speed: 200, erratic: 0.5 },
-  slime: { name: 'slime', glyph: 's', fg: '#60d060', hp: 10, atk: 2, def: 1, xp: 4, faction: 'gutter', speed: 70, slopHit: 2 },
-  green_ooze: { name: 'green ooze', glyph: 'O', fg: '#40ff40', hp: 14, atk: 4, def: 1, xp: 7, faction: 'gutter', speed: 60, slopHit: 2 },
+  slime: { name: 'slime', glyph: 's', fg: '#60d060', hp: 10, atk: 2, def: 1, xp: 4, faction: 'gutter', speed: 70, slopHit: 1 },
+  green_ooze: { name: 'green ooze', glyph: 'O', fg: '#40ff40', hp: 14, atk: 4, def: 1, xp: 7, faction: 'gutter', speed: 60, slopHit: 1 },
   spider: { name: 'spider', glyph: 'x', fg: '#c04040', hp: 8, atk: 4, def: 0, xp: 5, faction: 'beasts' },
   skeleton: { name: 'skeleton', glyph: 'z', fg: '#e0e0e0', hp: 12, atk: 4, def: 1, xp: 7, faction: 'dead' },
   zombie: { name: 'zombie', glyph: 'Z', fg: '#80a060', hp: 18, atk: 4, def: 1, xp: 8, faction: 'dead', speed: 60 },
@@ -114,7 +114,7 @@ export const CREATURES: Record<string, CreatureDef> = {
   bandit: { name: 'bandit', glyph: 'B', fg: '#d06030', hp: 14, atk: 4, def: 1, xp: 9, faction: 'bandits' },
   wolf: { name: 'wolf', glyph: 'w', fg: '#a0a0a0', hp: 10, atk: 4, def: 0, xp: 6, faction: 'beasts', speed: 130 },
   cave_troll: { name: 'cave troll', glyph: 'T', fg: '#80a080', hp: 30, atk: 7, def: 3, xp: 25, faction: 'beasts', speed: 80 },
-  cultist: { name: 'slop cultist', glyph: 'c', fg: '#70e050', hp: 12, atk: 4, def: 1, xp: 8, faction: 'cult', speed: 100, slopHit: 3 },
+  cultist: { name: 'slop cultist', glyph: 'c', fg: '#70e050', hp: 12, atk: 4, def: 1, xp: 8, faction: 'cult', speed: 100, slopHit: 2 },
   axolotl_king: { name: 'Axolotl King', glyph: 'A', fg: '#ff80c0', hp: 100, atk: 11, def: 4, xp: 120 },   // no faction: always hostile
 };
 
@@ -358,9 +358,10 @@ export const SKILLS: Record<string, SkillDef> = {
 
 /** Slop: crossing a threshold opens a mutation choice. */
 export const SLOP_THRESHOLDS = [20, 40, 60, 80, 100];
+export const SLOP_HIT_CHANCE = 0.3;   // play-test v0.7.1: a slimy hit doesn't always get into you
 export const SLOP_DEAL_FROM = 40;   // from here, one offer is a stronger good+good+defect deal
 /** Tiles that feed slop. perTurn: while standing on it; step: once when entered (consume replaces the tile). */
-export const TILE_SLOP: Record<string, { perTurn?: number; step?: number; effect?: [string, number]; consume?: string; msg?: string }> = {
-  sewer_sludge: { perTurn: 3 },
+export const TILE_SLOP: Record<string, { perTurn?: number; perTurnChance?: number; step?: number; effect?: [string, number]; consume?: string; msg?: string }> = {
+  sewer_sludge: { perTurn: 1, perTurnChance: 0.15 },   // play-test v0.7.1: was 3/turn (0 -> 100% slop inside one sewer level)
   mushroom: { step: 5, effect: ['glowing', 40], consume: 'cave_floor', msg: 'You eat the strange mushroom. You begin to glow.' },
 };

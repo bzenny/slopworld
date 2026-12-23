@@ -182,6 +182,7 @@ export class Renderer {
     c.fillStyle = '#132a10'; c.fillRect(x, y - 4, SIDEBAR - 30, 6); c.fillStyle = '#8fdc5a'; c.fillRect(x, y - 4, (SIDEBAR - 30) * (p.slop ?? 0) / 100, 6); y += 8;
     for (const f of [...g.met].sort((a, b) => Math.abs(g.effRep(b)) - Math.abs(g.effRep(a))).slice(0, 3)) { const t = g.tier(f); line(`${g.factionName(f)}  ${t.name}`, t.color, 12); }
     for (const f of p.effects ?? []) line(`${EFFECTS[f.id]?.name ?? f.id} (${f.turns})`, EFFECTS[f.id]?.color ?? '#ddd', 12);
+    const hs = g.hungerState(); if (hs !== 'fed') line(hs === 'hungry' ? 'Hungry (no healing)' : 'Starving!', hs === 'hungry' ? '#ffb060' : '#ff5050', 12);
     for (const id of p.mutations ?? []) {
       const d = MUTATIONS[id]; const cd = g.cooldowns[id] ?? 0;
       line(`${d?.kind === 'defect' ? '-' : '+'} ${d?.name ?? id}${d?.ability ? (cd > 0 ? ` (${cd})` : ' [f]') : ''}`, d?.kind === 'defect' ? '#d08080' : d?.tint ?? '#a0d0ff', 12);
@@ -251,6 +252,7 @@ export class Renderer {
       'Move: arrows / WASD / hkl yubn / numpad (8 directions)',
       'Attack: bump an enemy. Shift+direction attacks anyone (even friends).',
       'Wait: . or numpad 5        Pick up: g',
+      'Food: eat rations (i). Hungry = no natural healing; starving hurts.',
       'Stairs: > down, < up. Step onto an entrance to enter it.',
       'Inventory: i, then a letter to quaff / wield / wear / read',
       'World map: m        Sprites/glyphs: t        Help: ?',

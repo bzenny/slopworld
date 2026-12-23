@@ -42,6 +42,8 @@ export const DIALOGUE: Record<string, TalkOption[]> = {
   ],
 };
 const BYE: TalkOption = { id: 'bye', label: 'Bye', run: () => {} };
+/** Options a Disliked or shunning speaker still offers. */
+const BUSINESS = ['turnin', 'handover', 'keep', 'cleanse'];
 const allOptions = () => [...Object.values(DIALOGUE).flat(), BYE];
 export const optionById = (id: string) => allOptions().find(o => o.id === id);
 export const optionLabel = (g: Game, e: Entity | undefined, id: string) => { const o = optionById(id); return !o ? id : typeof o.label === 'string' ? o.label : e ? o.label(g, e) : id; };
@@ -66,12 +68,14 @@ export function openTalk(g: Game, e: Entity, line?: string): boolean {
   g.met.add(e.faction);
   const shunned = g.muts().some(m => m.shunnedBy?.includes(e.kind));
   const disliked = g.tier(e.faction).name === 'Disliked';
-  let options = ['bye'];
-  if (disliked) line ??= DISLIKED_LINES[int(0, DISLIKED_LINES.length - 1)];
-  else if (shunned) line ??= 'holds their nose and turns away.';
-  else {
+  const avail = roles(e).flatMap(r => DIALOGUE[r]).filter(o => !o.when || o.when(g, e)).map(o => o.id);
+  let options: string[];
+  if (disliked || shunned) {   // business still gets done: finished jobs are paid and priests still cleanse (play-test v0.7.1)
+    line ??= disliked ? DISLIKED_LINES[int(0, DISLIKED_LINES.length - 1)] : 'holds their nose and turns away.';
+    options = [...avail.filter(id => BUSINESS.includes(id)), 'bye'];
+  } else {
     line ??= g.speakerLine(e);
-    options = [...roles(e).flatMap(r => DIALOGUE[r]).filter(o => !o.when || o.when(g, e)).map(o => o.id), 'bye'];
+    options = [...avail, 'bye'];
   }
   g.choices.unshift({ kind: 'talk', uid: e.uid, line, options });
   return true;
@@ -248,7 +252,8 @@ export function questOffer(g: Game, city: number): Quest | null {
   if (city < 0 || activeFor(g, city) || !g.continent.cities[city]) return null;
   const n = g.questCounts[city] ?? 0;
   return withSeed(hashSeed(g.seed, 'quest', city, n), () => {
-    for (const tpl of RNG.shuffle(Object.keys(QUESTS))) {
+    const order = RNG.shuffle(Object.keys(QUESTS));   // first job in a city is an easy one (play-test v0.7.1)
+    for (const tpl of n === 0 ? ['clear_nest', 'cure'] : order) {
       const q: Quest = { tpl, city, n, status: 'active', need: 0, count: 0, gold: 0 };
       if (!QUESTS[tpl].make(g, q)) continue;
       const [a, b] = QUESTS[tpl].gold; q.gold = int(a, b);
