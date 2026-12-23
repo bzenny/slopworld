@@ -662,7 +662,7 @@ export class Game {
   toSave(): string {
     const maps = [...this.maps.values()].map(m => ({ id: m.id, tiles: packTiles(m.tiles), seen: packBits(m.seen), entities: m.entities, items: m.items, decals: m.decals, exitUp: m.exitUp }));
     const { seed, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, player, choices, cooldowns, lastAte, rep, quests, questCounts, shopState, skills } = this;
-    return JSON.stringify({ v: 6, hunger: 1, seed, known: [...this.known], skills, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], quests, questCounts, shopState, messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|No sprite atlas)/.test(m.text)).slice(-30), maps });
+    return JSON.stringify({ v: 6, hunger: 1, seed, known: [...this.known], skills, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], quests, questCounts, shopState, messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|Art: DawnLike|No sprite atlas)/.test(m.text)).slice(-30), maps });
   }
 
   static fromSave(json: string): Game {

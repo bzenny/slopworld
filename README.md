@@ -59,6 +59,7 @@ npm run dev        # http://127.0.0.1:5317/?seed=42
 | `m` | world map |
 | `t` | switch between sprites and letter symbols |
 | `?` | help |
+| `Shift+C` | credits (or `c` from the help screen) |
 
 ## Docs in this repo
 

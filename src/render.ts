@@ -57,7 +57,7 @@ export async function loadAtlas(): Promise<number> {
   } catch { return 0; }
 }
 
-export type Overlay = null | 'inv' | 'help' | 'map' | 'rep' | 'journal' | 'craft';
+export type Overlay = null | 'inv' | 'help' | 'map' | 'rep' | 'journal' | 'craft' | 'credits';
 const GOLD = '#ffd060';   // relic names
 
 export class Renderer {
@@ -151,6 +151,7 @@ export class Renderer {
     this.log(g, viewH, viewW);
     if (this.overlay === 'inv') this.inventory(g);
     if (this.overlay === 'help') this.help();
+    if (this.overlay === 'credits') this.credits();
     if (this.overlay === 'map') this.minimap(g);
     if (this.overlay === 'rep') this.reputation(g);
     if (this.overlay === 'journal') this.journal(g);
@@ -203,6 +204,7 @@ export class Renderer {
     y += 10;
     line('i inv  g get  m map  q journal', '#777', 12);
     line('> < stairs  x craft  ? help', '#777', 12);
+    line('C credits', '#777', 12);
     line(`t ${this.useSprites ? 'glyphs' : 'sprites'}`, '#777', 12);
   }
 
@@ -274,9 +276,34 @@ export class Renderer {
       'Sewers lie under city grates; catacombs under church crypts.',
       'Barrows and tunnels dot the wilds; caves hide in the mountains.',
       'Somewhere in the Great Cave waits the Axolotl King.',
+      '',
+      'Credits: c (here) or Shift+C anywhere.',
     ];
     const [x, y] = this.panel(620, 60 + lines.length * 22, 'Help');
     lines.forEach((l, k) => this.text(l, x + 20, y + 44 + k * 22, '#ddd', 14));
+  }
+
+  private credits() {
+    const rows: [string, string, number][] = [
+      ['SlopWorld', GOLD, 18],
+      ['A procedural roguelike. Code: github.com/bzenny/slopworld', '#aaa', 13],
+      ['', '', 0],
+      ['Art', '#8fdc5a', 15],
+      ['DawnLike 16x16 Universal Rogue-like Tileset v1.81', '#ddd', 14],
+      ['by DragonDePlatino, palette by DawnBringer', '#ddd', 14],
+      ['Licensed CC-BY 4.0  (creativecommons.org/licenses/by/4.0)', '#aaa', 13],
+      ['opengameart.org/content/dawnlike-16x16-universal-rogue-like-tileset-v181', '#aaa', 12],
+      ['', '', 0],
+      ['Libraries', '#8fdc5a', 15],
+      ['rot.js by Ondrej Zara and contributors (BSD-3-Clause)', '#ddd', 14],
+      ['tracery-grammar by Kate Compton (ISC)', '#ddd', 14],
+      ['', '', 0],
+      ['Built with Claude Code.', '#aaa', 13],
+      ['', '', 0],
+      ['Esc closes', '#777', 12],
+    ];
+    const [x, y] = this.panel(620, 60 + rows.length * 22, 'Credits');
+    rows.forEach(([t, c, s], k) => { if (t) this.text(t, x + 310, y + 44 + k * 22, c, s, 'center'); });
   }
 
   private choice(g: Game) {

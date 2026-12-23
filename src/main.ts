@@ -60,6 +60,7 @@ addEventListener('keydown', ev => {
     if (r.overlay === 'journal' && key === 'Tab') r.journalTab = r.journalTab === 'lore' ? 'quests' : 'lore';
     else if (r.overlay === 'inv' && /^[a-z]$/.test(key)) { game.act({ t: 'use', index: key.charCodeAt(0) - 97 }); r.overlay = null; }
     else if (r.overlay === 'craft' && /^[a-w]$/.test(key)) { if (game.act({ t: 'craft', index: key.charCodeAt(0) - 97 })) { r.fxFrame = r.frame; r.overlay = null; } }
+    else if (r.overlay === 'help' && key === 'c') r.overlay = 'credits';
     else if (key === 'Escape' || key === r.overlay[0] || key === '?' || key === 'i' || key === 'm' || key === 'v' || key === 'q' || key === 'x') r.overlay = null;
     ev.preventDefault(); r.draw(game); return;
   }
@@ -78,6 +79,7 @@ addEventListener('keydown', ev => {
     else if ((game.cooldowns[m.id] ?? 0) > 0) game.log(`${m.name} needs ${game.cooldowns[m.id]} more turns.`, '#808080');
     else { aiming = 'fire'; r.hint = `${m.name}: which direction? (Esc cancels)`; }
   }
+  else if (key === 'C' || (key === 'c' && ev.shiftKey)) r.overlay = 'credits';
   else if (key === 'c') { aiming = 'chat'; r.hint = 'Talk: which direction? (Esc cancels)'; }
   else if (key === 'v') r.overlay = 'rep';
   else if (key === 'q') r.overlay = 'journal';   // q: journal (Tab: lore / quests); j stays vi-down
@@ -101,4 +103,4 @@ addEventListener('keydown', ev => {
 addEventListener('resize', () => r.draw(game));
 setInterval(() => { r.frame++; r.draw(game); }, 500);
 r.draw(game);
-loadAtlas().then(n => { game.log(n ? `Loaded ${n} sprites. (t toggles glyphs)` : 'No sprite atlas found: using glyphs.', '#777'); r.draw(game); });
+loadAtlas().then(n => { game.log(n ? `Art: DawnLike by DragonDePlatino & DawnBringer (CC-BY 4.0). Shift+C for credits.` : 'No sprite atlas found: using glyphs.', '#777'); r.draw(game); });
