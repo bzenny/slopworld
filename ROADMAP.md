@@ -7,7 +7,7 @@
 v0.7.1 is a complete, winnable roguelike. It runs in the browser, uses about 4,200 lines of TypeScript, and has 9 commits in the lab repo.
 
 **The world**
-- One generated continent with a capital and 5 cities.
+- One generated continent with 4–6 cities, one of them the capital.
 - Under it are sewers, catacombs, tunnels, tombs and caves, each 3 levels deep, with the Axolotl King at the bottom of the Great Cave.
 - Every world has its own short generated history, with rulers, tombs, relics and lore.
 

@@ -17,13 +17,13 @@ It runs in any desktop browser with a keyboard, and there's nothing to install. 
 | ![The capital](media/shots/01-capital.png) | ![Out in the wilds](media/shots/02-wilds.png) |
 | ![World map](media/shots/03-world-map.png) | ![Talking to the townsfolk](media/shots/04-talk.png) |
 | ![Sewer fight](media/shots/05-sewer-fight.png) | ![Choosing a mutation](media/shots/06-mutation.png) |
-| ![Inventory](media/shots/07-inventory.png) | ![The Great Cave](media/shots/09-boss.png) |
+| ![Inventory](media/shots/07-inventory.png) | ![Fighting the Axolotl King in the Great Cave](media/shots/09-boss.png) |
 
 ## The world
 
-Each run generates a continent with a capital and five other cities.
+Each run generates a continent with four to six walled cities, one of them the capital.
 
-- **Under the cities** are sewers and catacombs.
+- **Under the cities** are sewers, plus catacombs below the churches of the capital and one other city.
 - **Out in the wilds** are tunnels, tombs and caves.
 - **At the bottom of the Great Cave** waits the Axolotl King.
 
