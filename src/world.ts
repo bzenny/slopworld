@@ -27,9 +27,9 @@ function wildName(theme: string): string {
 
 export function makeCreature(kind: string, x: number, y: number, depth = 1): Entity {
   const d = CREATURES[kind];
-  const scale = 1 + 0.25 * (depth - 1);
+  const scale = 1 + 0.35 * (depth - 1);   // balance v0.6.1: steeper per-depth hp/xp
   const hp = Math.round(d.hp * scale);
-  return { uid: uidCounter++, kind, x, y, hp, maxHp: hp, atk: Math.round(d.atk * (1 + 0.15 * (depth - 1))), def: d.def, xp: Math.round(d.xp * scale), awake: false, ...(d.faction ? { faction: d.faction } : {}) };
+  return { uid: uidCounter++, kind, x, y, hp, maxHp: hp, atk: Math.round(d.atk * (1 + 0.25 * (depth - 1))), def: d.def, xp: Math.round(d.xp * scale), awake: false, ...(d.faction ? { faction: d.faction } : {}) };
 }
 
 export function newMap(id: string, name: string, theme: GameMap['theme'], depth: number, w: number, h: number, fill: string): GameMap {

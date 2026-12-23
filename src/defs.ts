@@ -104,14 +104,14 @@ export const CREATURES: Record<string, CreatureDef> = {
   spider: { name: 'spider', glyph: 'x', fg: '#c04040', hp: 8, atk: 4, def: 0, xp: 5, faction: 'beasts' },
   skeleton: { name: 'skeleton', glyph: 'z', fg: '#e0e0e0', hp: 12, atk: 4, def: 1, xp: 7, faction: 'dead' },
   zombie: { name: 'zombie', glyph: 'Z', fg: '#80a060', hp: 18, atk: 4, def: 1, xp: 8, faction: 'dead', speed: 60 },
-  ghoul: { name: 'ghoul', glyph: 'g', fg: '#a0c080', hp: 20, atk: 6, def: 2, xp: 12, faction: 'dead' },
-  wraith: { name: 'wraith', glyph: 'W', fg: '#b0b0ff', hp: 22, atk: 7, def: 2, xp: 15, faction: 'dead' },
+  ghoul: { name: 'ghoul', glyph: 'g', fg: '#a0c080', hp: 20, atk: 5, def: 2, xp: 12, faction: 'dead' },
+  wraith: { name: 'wraith', glyph: 'W', fg: '#b0b0ff', hp: 18, atk: 6, def: 2, xp: 15, faction: 'dead' },
   goblin: { name: 'goblin', glyph: 'k', fg: '#60c040', hp: 9, atk: 3, def: 1, xp: 5, faction: 'goblins' },
-  bandit: { name: 'bandit', glyph: 'B', fg: '#d06030', hp: 14, atk: 5, def: 1, xp: 9, faction: 'bandits' },
+  bandit: { name: 'bandit', glyph: 'B', fg: '#d06030', hp: 14, atk: 4, def: 1, xp: 9, faction: 'bandits' },
   wolf: { name: 'wolf', glyph: 'w', fg: '#a0a0a0', hp: 10, atk: 4, def: 0, xp: 6, faction: 'beasts', speed: 130 },
-  cave_troll: { name: 'cave troll', glyph: 'T', fg: '#80a080', hp: 35, atk: 8, def: 3, xp: 25, faction: 'beasts', speed: 80 },
+  cave_troll: { name: 'cave troll', glyph: 'T', fg: '#80a080', hp: 30, atk: 7, def: 3, xp: 25, faction: 'beasts', speed: 80 },
   cultist: { name: 'slop cultist', glyph: 'c', fg: '#70e050', hp: 12, atk: 4, def: 1, xp: 8, faction: 'cult', speed: 100, slopHit: 3 },
-  axolotl_king: { name: 'Axolotl King', glyph: 'A', fg: '#ff80c0', hp: 80, atk: 10, def: 4, xp: 120 },   // no faction: always hostile
+  axolotl_king: { name: 'Axolotl King', glyph: 'A', fg: '#ff80c0', hp: 100, atk: 11, def: 4, xp: 120 },   // no faction: always hostile
 };
 
 // ---- factions + reputation (CONTRACT-v3) ----

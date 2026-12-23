@@ -72,4 +72,30 @@ None yet.
     - Duplicate shop stock lists as separate rows.
     - Followers don't fight.
     - A follower killed by poison counts as the player's kill.
-- **Next:** Phase 5, unidentified items, skills and light crafting (see `PLAN-QUD-LAYER.md`), or a balance and content pass.
+- **v0.6.1 (balance pass):**
+  - New `npm run balance` (`tools/balance.ts`) runs 400 duels per matchup through the real `attack()` and `gainXp()`. It also reports XP, gold and potions per theme and depth, and the level a full clear of each dungeon reaches.
+  - **Targets:**
+    - Depth d is designed for player level about 2d−1.
+    - At the designed level, ordinary monsters cost 5–30% HP and elites (ghoul, wraith, troll, bandit) cost 30–60%.
+    - Clearing one full dungeon is worth about +3 levels; clearing every theme reaches about level 8.
+    - The boss is the final fight: a level-7 player without potions wins under half the time.
+  - **Baseline problems found:**
+    - Depth-2 elites were nearly unbeatable (ghoul 4%, wraith 1%, troll 0% win at L1), but by L5 with an axe and chain, everything except the boss was trivial.
+    - Leveling was too fast: clearing every theme reached level 9.
+    - The boss was too easy: 100% win at L7 for 49% HP.
+  - **Changes:**
+    - Per-depth monster scaling raised: HP and XP +35%/depth (was 25), attack +25%/depth (was 15).
+    - Level-up gives +5 HP (was 6) and +1 def every 3rd level (was every 2nd).
+    - XP to next level is now 20L+6L² (was 15L+5L²).
+    - Monster stats:
+      - ghoul atk 5
+      - wraith 18 HP, atk 6
+      - cave troll 30 HP, atk 7
+      - bandit atk 4
+      - Axolotl King 100 HP, atk 11
+  - **After the changes:**
+    - At the designed level, elites cost 29–39% HP (L3 at depth 2) and 25–57% (L5 at depth 3), and ordinary monsters cost 2–17%.
+    - Clearing every theme reaches level 8.
+    - The boss at L7 without potions: 38% win, 86% HP lost.
+  - Sim and build pass. The world hash is unchanged.
+- **Next:** Phase 5, unidentified items, skills and light crafting (see `PLAN-QUD-LAYER.md`).

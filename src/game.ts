@@ -329,7 +329,7 @@ export class Game {
     this.log(`They whisper of the ${ent.name}, ${d < 25 ? 'close by' : d < 60 ? 'some way' : 'far'} to the ${dir}.`, '#ffd060');
   }
 
-  get xpNext() { return 15 * this.level + 5 * this.level * this.level; }
+  get xpNext() { return 20 * this.level + 6 * this.level * this.level; }   // balance v0.6.1
 
   log(text: string, color = '#d0d0d0') { this.messages.push({ text, color }); if (this.messages.length > 200) this.messages.shift(); }
 
@@ -503,7 +503,7 @@ export class Game {
     this.xp += n;
     while (this.xp >= this.xpNext) {
       this.xp -= this.xpNext; this.level++;
-      this.player.maxHp += 6; this.player.atk += 1; if (this.level % 2 === 0) this.player.def += 1;
+      this.player.maxHp += 5; this.player.atk += 1; if (this.level % 3 === 0) this.player.def += 1;   // balance v0.6.1
       this.player.hp = this.player.maxHp;
       this.log(`You reach level ${this.level}! (+HP, +atk)`, '#80ff80');
     }
