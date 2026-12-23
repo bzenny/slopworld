@@ -1,9 +1,9 @@
 // Game state + turn loop (player acts, then monsters act). No DOM: the sim drives this headless.
 import * as ROT from 'rot-js';
-import { CREATURES, EFFECTS, Effect, Entity, factionDef, FACTIONS, GameMap, ITEMS, LOOT, Mods, MUTATIONS, MutationDef, opaque, RELIC_POWERS, RelicPower, SLOP_DEAL_FROM, repTier, SLOP_THRESHOLDS, THEME, TILE_SLOP, TILES, walkable, World } from './defs';
+import { CREATURES, EFFECTS, Effect, Entity, factionDef, FACTIONS, GameMap, ITEMS, LABEL_SYLLABLES, LOOT, Mods, MUTATIONS, MutationDef, opaque, POTION_LOOKS, RECIPES, RELIC_POWERS, RelicPower, SKILLS, SLOP_DEAL_FROM, repTier, SLOP_THRESHOLDS, THEME, TILE_SLOP, TILES, walkable, World } from './defs';
 import { generateLevel, levelId, MAX_DEPTH } from './dungeon';
-import { bookLore, compass, gravestoneLore, Lore, relicLine, rulerFacts, rumourLore, statueLore } from './lore';
-import { chance, DIRS8, int, RNG, weighted } from './rng';
+import { bookLore, compass, factLine, gravestoneLore, Lore, relicLine, rulerFacts, rumourLore, statueLore } from './lore';
+import { bfs, chance, DIRS8, hashSeed, int, pick, RNG, weighted, withSeed } from './rng';
 import { generateWorld } from './world';
 import { assignGivers, onKill, onLevel, openTalk, Quest, questsUpdate, resolveTalk, ShopState } from './talk';
 
@@ -13,13 +13,16 @@ export type Cmd =
   | { t: 'fire'; dx: number; dy: number }        // acid spit (needs the mutation)
   | { t: 'chat'; dx: number; dy: number }        // talk to an adjacent non-hostile creature
   | { t: 'attack'; dx: number; dy: number }      // deliberate attack (Shift+direction): hits even peaceful creatures
+  | { t: 'craft'; index: number }                // v6: make RECIPES[index]
   | { t: 'choose'; index: number };              // resolve pendingChoice (cleanse: 0 = yes, 1 = no)
 
 export interface MutationOffer { ids: string[]; deal: boolean; }
 export type Choice = { kind: 'mutation'; threshold: number; options: MutationOffer[] } | { kind: 'cleanse'; cost: number }
   | { kind: 'ritual'; uid: number; who: string }    // share a potion (0 = yes, 1 = no)
   | { kind: 'talk'; uid: number; line: string; options: string[] }   // v5 conversation: option ids from talk.ts DIALOGUE
-  | { kind: 'trade'; uid: number; mode: 'buy' | 'sell' };           // row index; -1 = back to the menu, -2 = Buy/Sell
+  | { kind: 'trade'; uid: number; mode: 'buy' | 'sell' }            // row index; -1 = back to the menu, -2 = Buy/Sell
+  | { kind: 'skill'; level: number; options: string[] }             // v6: SKILLS ids
+  | { kind: 'identify'; options: string[] };                        // v6: unknown item ids
 type Actor = { ent: Entity; getSpeed: () => number };
 
 export interface InvItem { id: string; qty: number; }
@@ -51,6 +54,10 @@ export class Game {
   quests: Quest[] = [];                       // v5: active, done and failed
   questCounts: Record<number, number> = {};   // v5: quests finished per city (the offer sequence index)
   shopState: Record<number, ShopState> = {};  // v5: per merchant uid, items bought since the last restock
+  known = new Set<string>(['potion_red', 'potion_green']);   // v6: identified kinds (ident items only)
+  skills: Record<string, number> = {};        // v6: skill id -> rank
+  looks: Record<string, string> = {};         // v6: potion -> POTION_LOOKS key, scroll -> label (from the seed, not saved)
+  private cleaving = false;
   private tiers: Record<string, string> = {}; // last logged tier per faction
   private sched = new ROT.Scheduler.Speed<Actor>();
   private schedMap: GameMap | null = null;
@@ -59,6 +66,7 @@ export class Game {
   constructor(public seed: number) {
     RNG.setSeed(seed);
     this.world = generateWorld(seed);
+    this.looks = rollLooks(seed);
     const cont = this.world.continents[0];
     this.map = cont.overworld;
     this.maps.set(this.map.id, this.map);
@@ -109,6 +117,7 @@ export class Game {
     for (const f of e.effects ?? []) n += EFFECTS[f.id]?.[k] ?? 0;
     for (const m of this.muts(e)) n += m[k] ?? 0;
     if (e === this.player) for (const p of this.relicPowers()) n += p[k] ?? 0;
+    if (e === this.player) for (const id in this.skills) n += (SKILLS[id]?.[k] ?? 0) * this.skills[id];
     return n;
   }
   speedOf(e: Entity): number {
@@ -202,7 +211,7 @@ export class Game {
     const p = this.player;
     return this.muts().some(m => m.senses && m.senses.kinds.includes(e.kind) && Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= m.senses.range);
   }
-  playerCanWalk(t: string) { return walkable(t) || this.muts().some(m => m.walk?.includes(t)) || this.relicPowers().some(p => p.walk?.includes(t)); }
+  playerCanWalk(t: string) { return walkable(t) || this.muts().some(m => m.walk?.includes(t)) || this.relicPowers().some(p => p.walk?.includes(t)) || Object.keys(this.skills).some(id => SKILLS[id]?.walk?.includes(t)); }
   /** Newest physical mutation's tint (render multiplies the player sprite). */
   playerTint(): string | undefined { return this.muts().filter(m => m.kind === 'physical' && m.tint).pop()?.tint; }
 
@@ -238,9 +247,124 @@ export class Game {
     this.log(d.msg, '#8fdc5a');
     this.checkTiers();
   }
+  /** v6 potion of purity: lose slop, but never below the last threshold reached (no mutation is undone). */
+  purify(n: number) {
+    const p = this.player, s = p.slop ?? 0, floor = Math.max(0, ...SLOP_THRESHOLDS.filter(t => t <= s));
+    p.slop = Math.max(floor, s - n);
+    this.log(p.slop < s ? 'You feel cleaner.' : 'The slop in you clings on.', '#f0f0ff');
+    this.checkTiers();
+  }
+  /** v6 mutagen: +10 slop and a mutation pick right away (3 offers, as at a threshold). */
+  mutagen() {
+    this.addSlop(10);
+    const options = this.mutationOffers(this.player.slop ?? 0);
+    if (options.length) { this.choices.push({ kind: 'mutation', threshold: this.player.slop ?? 0, options }); this.log('The mutagen burns through you. You feel yourself changing...', '#8fdc5a'); }
+    else this.log('The mutagen churns, but there is nothing left in you to change.', '#8fdc5a');
+  }
+
+  // ---- v6 §2: skills ----
+  skill(id: string) { return this.skills[id] ?? 0; }
+  /** 1 of 3 skills not at max rank, deterministic per seed + level. */
+  skillOffers(level: number): string[] {
+    const open = Object.keys(SKILLS).filter(id => this.skill(id) < SKILLS[id].ranks);
+    return withSeed(hashSeed(this.seed, 'skill', level), () => RNG.shuffle(open).slice(0, 3));
+  }
+  gainSkill(id: string) {
+    const d = SKILLS[id]; if (!d || this.skill(id) >= d.ranks) return;
+    this.skills[id] = this.skill(id) + 1;
+    d.apply?.(this);
+    this.log(`You learn ${skillName(id, this.skills[id])}.`, '#80d0ff');
+  }
+  /** Sidebar line: "Dodge II, Swim". */
+  skillLine() { return Object.keys(this.skills).filter(id => this.skills[id] > 0).map(id => skillName(id, this.skills[id])).join(', '); }
+
+  // ---- v6 §1: unidentified items ----
+  isKnown(id: string) { return !ITEMS[id]?.ident || this.known.has(id); }
+  /** Every item name shown to the player goes through here. */
+  itemName(id: string): string {
+    const d = ITEMS[id]; if (!d) return id;
+    const look = this.looks[id];
+    if (!d.ident || !look) return d.name;
+    if (d.kind === 'potion') return this.isKnown(id) ? `${d.name} (${look})` : `${look} potion`;
+    return this.isKnown(id) ? d.name : `scroll labelled ${look}`;
+  }
+  /** Shuffled potions are drawn with their appearance (sprite + glyph colour). */
+  itemLook(id: string): { sprite: string; fg: string } | undefined {
+    const look = ITEMS[id]?.kind === 'potion' ? this.looks[id] : undefined;
+    return look ? { sprite: `pot_${look}`, fg: POTION_LOOKS[look] } : undefined;
+  }
+  identify(id: string) {
+    if (this.isKnown(id)) return;
+    this.known.add(id);
+    this.log(`It was ${/^[aeiou]/.test(ITEMS[id].name) ? 'an' : 'a'} ${ITEMS[id].name}!`, '#80d0ff');
+  }
+  unknownKinds(): string[] { return Object.keys(ITEMS).filter(id => !this.isKnown(id)); }
+  /** Scroll of identify: one unknown kind (held kinds first); a choice when there are 2+. */
+  identifyPick() {
+    const held = this.unknownKinds().filter(id => this.inv.some(s => s.id === id));
+    const opts = held.length ? held : this.unknownKinds();
+    if (!opts.length) this.log('You already know every potion and scroll.', '#a0a0a0');
+    else if (opts.length === 1) this.identify(opts[0]);
+    else this.choices.push({ kind: 'identify', options: opts });
+  }
+  /** Scroll of teleportation: a random reachable floor tile on this level. */
+  teleport() {
+    const m = this.map, p = this.player;
+    const d = bfs(m.w, m.h, (x, y) => this.playerCanWalk(m.tiles[y * m.w + x]), p.x, p.y);
+    const spots: number[] = []; d.forEach((v, i) => { if (v > 0 && walkable(m.tiles[i]) && !this.entityAt(i % m.w, (i / m.w) | 0) && !m.links.has(i)) spots.push(i); });
+    if (!spots.length) { this.log('You feel a brief tug.', '#c0c0ff'); return; }
+    const i = pick(spots); p.x = i % m.w; p.y = (i / m.w) | 0;
+    this.log('The world blurs. You are somewhere else.', '#c0c0ff');
+    this.computeFov();
+  }
+  /** Scroll of fire: every visible hostile takes level + 4 (your kills). */
+  fireScroll() {
+    const m = this.map, foes = m.entities.filter(e => e.hp > 0 && this.isHostile(e) && this.visible.has(e.y * m.w + e.x));
+    this.log(foes.length ? 'Flames burst from the scroll!' : 'Flames burst from the scroll, but touch no one.', '#ff8040');
+    for (const e of foes) { this.fx.push(e.y * m.w + e.x); if (!e.home) e.awake = true; this.hurt(e, this.level + 4, 'fire'); }
+  }
+  /** Scroll of lore: one unknown history fact about a random ruler. */
+  loreScroll() {
+    const h = this.continent.history;
+    const rs = h?.rulers.filter(r => rulerFacts(r).some(k => !this.lore.has(k))) ?? [];
+    if (!h || !rs.length) { this.log('The scroll tells you nothing you do not know.', '#a0a0a0'); return; }
+    const k = pick(rulerFacts(pick(rs)).filter(f => !this.lore.has(f)));
+    this.read({ text: factLine(h, this.continent.cities, this.continent.entrances, k), facts: [k] });
+  }
+
+  // ---- v6 §3: crafting ----
+  /** Inventory indices that satisfy a recipe, or null. */
+  recipeSlots(index: number): number[] | null {
+    const r = RECIPES[index]; if (!r) return null;
+    const used: number[] = [];
+    for (const need of r.needs) {
+      const k = this.inv.findIndex((s, i) => !used.includes(i) && s.id !== r.makes && (need.startsWith('kind:') ? ITEMS[s.id].kind === need.slice(5) : s.id === need));
+      if (k < 0) return null;
+      used.push(k);
+    }
+    return used;
+  }
+  private craft(index: number): boolean {
+    const r = RECIPES[index]; if (!r) return false;
+    const slots = this.recipeSlots(index);
+    if (!slots) { this.log(`You lack what a ${r.name.toLowerCase()} needs.`, '#808080'); return false; }
+    const ids = slots.map(i => this.inv[i].id);
+    for (const id of ids) { const k = this.inv.findIndex(s => s.id === id); if (--this.inv[k].qty <= 0) this.inv.splice(k, 1); }
+    const slot = this.inv.find(s => s.id === r.makes);
+    if (slot) slot.qty++; else this.inv.push({ id: r.makes, qty: 1 });
+    this.log(r.msg, '#c0ff80');
+    return true;
+  }
+
   private resolveChoice(index: number) {
     const c = this.choices[0]; if (!c) return;
     if (c.kind === 'talk' || c.kind === 'trade') { resolveTalk(this, c, index); return; }
+    if (c.kind === 'skill' || c.kind === 'identify') {
+      const id = c.options[index]; if (!id) return;
+      this.choices.shift();
+      if (c.kind === 'skill') this.gainSkill(id); else this.identify(id);
+      return;
+    }
     if (c.kind === 'mutation') {
       const o = c.options[index]; if (!o) return;
       this.choices.shift();
@@ -380,6 +504,7 @@ export class Game {
       case 'up': took = this.ascend(); break;
       case 'pickup': took = this.pickup(); break;
       case 'use': took = this.useItem(cmd.index); break;
+      case 'craft': took = this.craft(cmd.index); break;
     }
     if (took) this.endTurn();
     this.checkTiers();
@@ -424,9 +549,12 @@ export class Game {
     if (t === 'chest_closed') {
       m.tiles[ny * m.w + nx] = 'chest_open';
       const fixed = m.chestLoot?.[ny * m.w + nx];
-      const id = fixed?.id ?? weighted(LOOT, Math.max(1, m.depth));
-      m.items.push({ id, x: nx, y: ny, qty: fixed?.qty ?? (id === 'gold' ? int(10, 30) : 1) });
-      this.log(`You open the chest: ${ITEMS[id].name}!`, '#ffd060');
+      const id = fixed?.id ?? weighted(LOOT, Math.max(1, m.depth)), pick2 = this.skill('lockpick') > 0;
+      const qty = fixed?.qty ?? (id === 'gold' ? int(10, 30) : 1);
+      m.items.push({ id, x: nx, y: ny, qty: id === 'gold' && pick2 ? qty * 2 : qty });
+      const extra = pick2 ? weighted(LOOT.filter(l => l[0] !== 'gold'), Math.max(1, m.depth)) : null;   // v6 lockpick: one more item
+      if (extra) m.items.push({ id: extra, x: nx, y: ny, qty: 1 });
+      this.log(`You open the chest: ${this.itemName(id)}${extra ? ' and ' + this.itemName(extra) : ''}!`, '#ffd060');
       return true;
     }
     if (t === 'ow_gravestone' || t === 'statue') {   // lore: bump to read (free)
@@ -449,7 +577,7 @@ export class Game {
     const gi = m.items.findIndex(i => i.x === nx && i.y === ny && i.id === 'gold');
     if (gi >= 0) { this.gold += m.items[gi].qty; this.log(`You pick up ${m.items[gi].qty} gold.`, '#ffd700'); m.items.splice(gi, 1); }
     const here = m.items.filter(i => i.x === nx && i.y === ny);
-    if (here.length) this.log(`You see here: ${here.map(i => ITEMS[i.id].name).join(', ')}. (g to pick up)`, '#a0a0a0');
+    if (here.length) this.log(`You see here: ${here.map(i => this.itemName(i.id)).join(', ')}. (g to pick up)`, '#a0a0a0');
     if (m.links.has(ny * m.w + nx)) this.descend();
     return true;
   }
@@ -460,8 +588,10 @@ export class Game {
     const an = a === this.player ? 'You' : `The ${CREATURES[a.kind].name}`;
     const dn = d === this.player ? 'you' : d.name ?? `the ${CREATURES[d.kind].name}`;
     if (a === this.player) this.provoke(d);
+    const dodge = d === this.player ? this.skill('dodge') * (SKILLS.dodge.dodge ?? 0) : 0;
+    if (dodge && chance(dodge)) { this.log(`You dodge ${an.toLowerCase()}.`, '#80d0ff'); return; }   // v6 skill
     if (!chance(0.85)) { this.log(`${an} miss${a === this.player ? '' : 'es'} ${dn}.`, '#808080'); return; }
-    const dmg = Math.max(1, int(Math.ceil(aAtk / 2), aAtk) - Math.floor(dDef / 2) - int(0, Math.ceil(dDef / 2)));
+    const dmg = Math.max(1, int(Math.ceil(aAtk / 2), aAtk) - Math.floor(dDef / 2) - int(0, Math.ceil(dDef / 2))) + (a === this.player && d.faction === 'dead' && this.skill('tomblore') ? 2 : 0);
     d.hp -= dmg;
     this.fx.push(d.y * this.map.w + d.x);
     if (chance(0.3)) this.decal(d.x, d.y, 'blood');
@@ -470,6 +600,10 @@ export class Game {
     if (d.hp <= 0) {
       if (d === this.player) { this.dead = true; this.killedBy = CREATURES[a.kind].name; this.log('You die...', '#ff2020'); return; }
       this.kill(d, a === this.player);
+      if (a === this.player && this.skill('cleave') && !this.cleaving) {   // v6: one free swing at another adjacent foe
+        const next = this.adjacentFoes()[0];
+        if (next) { this.cleaving = true; this.log('You cleave on!', '#80d0ff'); this.attack(a, next); this.cleaving = false; }
+      }
     }
   }
 
@@ -490,6 +624,7 @@ export class Game {
       if (town) this.changeRep('crown', -20);
       else if (wasHostile && fd?.bounty) this.changeRep('crown', fd.bounty, 50);
     }
+    if (d.kind === 'cultist' && hashSeed(this.seed, 'jar', this.map.id, d.uid, this.turn) % 100 < 30) this.map.items.push({ id: 'slop_jar', x: d.x, y: d.y, qty: 1 });   // v6: own stream
     if (chance(0.25)) this.map.items.push({ id: chance(0.5) ? 'gold' : weighted(LOOT, Math.max(1, this.map.depth)), x: d.x, y: d.y, qty: int(2, 8) });
     if (d.kind === 'axolotl_king') this.log('The Axolotl King is slain! The caves fall silent.', '#ff80c0');
     this.gainXp(d.xp);
@@ -506,19 +641,21 @@ export class Game {
       this.player.maxHp += 5; this.player.atk += 1; if (this.level % 3 === 0) this.player.def += 1;   // balance v0.6.1
       this.player.hp = this.player.maxHp;
       this.log(`You reach level ${this.level}! (+HP, +atk)`, '#80ff80');
+      const options = this.skillOffers(this.level);   // v6: plus a skill pick
+      if (options.length) this.choices.push({ kind: 'skill', level: this.level, options });
     }
   }
 
   // ---- save / load: the world regenerates from the seed; only changed state is stored ----
   toSave(): string {
     const maps = [...this.maps.values()].map(m => ({ id: m.id, tiles: packTiles(m.tiles), seen: packBits(m.seen), entities: m.entities, items: m.items, decals: m.decals, exitUp: m.exitUp }));
-    const { seed, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, player, choices, cooldowns, lastAte, rep, quests, questCounts, shopState } = this;
-    return JSON.stringify({ v: 5, seed, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], quests, questCounts, shopState, messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|No sprite atlas)/.test(m.text)).slice(-30), maps });
+    const { seed, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, player, choices, cooldowns, lastAte, rep, quests, questCounts, shopState, skills } = this;
+    return JSON.stringify({ v: 6, seed, known: [...this.known], skills, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], quests, questCounts, shopState, messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|No sprite atlas)/.test(m.text)).slice(-30), maps });
   }
 
   static fromSave(json: string): Game {
     const s = JSON.parse(json);
-    if (![1, 2, 3, 4, 5].includes(s.v)) throw new Error('unknown save version');
+    if (![1, 2, 3, 4, 5, 6].includes(s.v)) throw new Error('unknown save version');
     // history, relic ITEMS and renamed tombs regenerate from the seed in the constructor below (ids are unchanged)
     const g = new Game(s.seed);
     for (const sm of s.maps) {
@@ -539,6 +676,7 @@ export class Game {
     g.lore = new Set(s.v >= 4 ? s.lore ?? [] : []);   // v3 -> v4: lore []
     if (s.v >= 5) { g.quests = s.quests ?? []; g.questCounts = s.questCounts ?? {}; g.shopState = s.shopState ?? {}; }
     else assignGivers(g);   // v4 -> v5: no quests; givers chosen again on the saved townsfolk
+    if (s.v >= 6) { g.known = new Set(s.known ?? []); g.skills = s.skills ?? {}; }   // v5 -> v6: red + green known, no skills, no catch-up picks
     for (const k of ['player', 'level', 'xp', 'gold', 'turn', 'inv', 'weapon', 'armor', 'shield', 'amulet', 'torchTurns', 'kills', 'messages', 'choices', 'cooldowns', 'lastAte'] as const) if (s[k] !== undefined) (g as any)[k] = s[k];
     const p = g.player;
     p.effects ??= []; p.mutations ??= []; p.slop ??= 0; delete (p as any).hostile;
@@ -613,6 +751,13 @@ export class Game {
   private pickup(): boolean {
     const p = this.player, m = this.map;
     const here = m.items.filter(i => i.x === p.x && i.y === p.y);
+    if (!here.length && m.tiles[p.y * m.w + p.x] === 'sewer_sludge') {   // v6: bottle the sludge
+      if (this.inv.length >= 26 && !this.inv.some(s => s.id === 'slop_jar')) { this.log('Your pack is full.', '#ff8080'); return false; }
+      const slot = this.inv.find(s => s.id === 'slop_jar'); if (slot) slot.qty++; else this.inv.push({ id: 'slop_jar', qty: 1 });
+      m.tiles[p.y * m.w + p.x] = 'sewer_floor';
+      this.log('You scoop the sludge into a jar. It is warm.', '#8fdc5a');
+      return true;
+    }
     if (!here.length) { this.log('Nothing here to pick up.', '#808080'); return false; }
     for (const it of here) {
       if (it.id === 'gold') this.gold += it.qty;
@@ -624,7 +769,9 @@ export class Game {
       m.items.splice(m.items.indexOf(it), 1);
       const rid = ITEMS[it.id].relic;
       if (rid !== undefined && this.continent.history) this.read({ text: `You hold ${ITEMS[it.id].name}. ${relicLine(this.hist, this.continent.cities, rid)}`, facts: [`r${rid}:relic`] }, '#ffd060');
-      else this.log(`You pick up ${it.id === 'gold' ? it.qty + ' ' : ''}${ITEMS[it.id].name}.`, '#e0e0a0');
+      else this.log(`You pick up ${it.id === 'gold' ? it.qty + ' ' : ''}${this.itemName(it.id)}.`, '#e0e0a0');
+      const kind = ITEMS[it.id].kind;   // v6: herbalism knows potions, tomb-lore knows scrolls
+      if ((kind === 'potion' && this.skill('herbalism')) || (kind === 'scroll' && this.skill('tomblore'))) this.identify(it.id);
     }
     return true;
   }
@@ -636,10 +783,13 @@ export class Game {
     const consume = () => { if (--slot.qty <= 0) this.inv.splice(index, 1); };
     switch (d.kind) {
       case 'potion': case 'food': {
-        const h = Math.min(d.heal ?? 0, p.maxHp - p.hp); p.hp += h;
+        const heal = d.kind === 'potion' && this.skill('herbalism') ? Math.floor((d.heal ?? 0) * 1.5) : d.heal ?? 0;   // v6 herbalism
+        const h = Math.min(heal, p.maxHp - p.hp); p.hp += h;
         if (slot.id === 'potion_green' && this.hasEffect(p, 'poisoned')) { this.removeEffect(p, 'poisoned', true); this.log('The poison is purged.', '#80ff80'); }
+        for (const c of d.cures ?? []) if (this.hasEffect(p, c)) { this.removeEffect(p, c, true); this.log(`You are no longer ${EFFECTS[c]?.name ?? c}.`, '#80ff80'); }
         if (d.kind === 'food') this.lastAte = this.turn;
-        this.log(`You ${d.kind === 'food' ? 'eat' : 'quaff'} the ${d.name}. (+${h} HP)`, '#80ff80'); consume(); return true;
+        this.log(`You ${d.kind === 'food' ? 'eat' : 'quaff'} the ${this.itemName(slot.id)}.${d.heal ? ` (+${h} HP)` : ''}`, '#80ff80');
+        const id = slot.id; consume(); d.use?.(this); this.identify(id); return true;
       }
       case 'weapon':
         this.weapon = slot.id; this.log(`You wield ${the(d.name, d.relic)}${d.twoHanded ? ' in both hands' : ''}.`);
@@ -651,9 +801,12 @@ export class Game {
       case 'shield':
         if (this.weapon && ITEMS[this.weapon].twoHanded && !this.muts().some(m => m.shield2h)) { this.log(`Your ${ITEMS[this.weapon].name} needs both hands.`, '#808080'); return false; }
         this.shield = slot.id; this.log(`You strap on ${the(d.name, d.relic)}.`); return true;
-      case 'torch': this.torchTurns = 400; this.log('You light a torch. (+3 sight underground)', '#ffb040'); consume(); return true;
+      case 'torch':
+        this.torchTurns = d.light ?? 400; if (d.glow) this.addEffect(p, 'glowing', this.torchTurns);
+        this.log(`You light the ${d.name}. (+3 sight underground)`, '#ffb040'); consume(); return true;
       case 'scroll': {
-        const m = this.map;
+        if (d.use) { const id = slot.id; this.log(`You read the ${this.itemName(id)}.`, '#f0e0c0'); consume(); this.identify(id); d.use(this); return true; }
+        const m = this.map; this.identify(slot.id);
         if (m.theme === 'overworld') { this.log('The scroll shows only a crude map of what you already know.'); return false; }
         for (let i = 0; i < m.tiles.length; i++) if (m.tiles[i] !== THEME[m.theme].wall || neighbourFloor(m, i)) m.seen[i] = 1;
         this.log('The scroll reveals the layout of this level!', '#c0c0ff'); consume(); return true;
@@ -734,6 +887,24 @@ export class Game {
     } else this.wander(e);
   }
 }
+
+/** v6: potion appearances and scroll labels for a seed (own hashSeed stream: world RNG untouched). */
+function rollLooks(seed: number): Record<string, string> {
+  return withSeed(hashSeed(seed, 'ident'), () => {
+    const out: Record<string, string> = {}, ids = Object.keys(ITEMS).filter(id => ITEMS[id].ident);
+    const cols = RNG.shuffle(Object.keys(POTION_LOOKS));
+    ids.filter(id => ITEMS[id].kind === 'potion').forEach((id, k) => { out[id] = cols[k % cols.length]; });
+    const used = new Set<string>();
+    for (const id of ids.filter(id => ITEMS[id].kind === 'scroll')) {
+      let l = '';
+      do l = [0, 1].map(() => Array.from({ length: int(1, 2) }, () => pick(LABEL_SYLLABLES)).join('').toUpperCase()).join(' '); while (used.has(l));
+      used.add(l); out[id] = l;
+    }
+    return out;
+  });
+}
+const ROMAN = ['', '', ' II', ' III'];
+const skillName = (id: string, rank: number) => `${SKILLS[id]?.name ?? id}${SKILLS[id]?.ranks > 1 ? ROMAN[rank] ?? ` ${rank}` : ''}`;
 
 /** 'the sword', but just "Osric's blade" for relics. */
 const the = (name: string, relic?: number) => relic === undefined ? `the ${name}` : name;

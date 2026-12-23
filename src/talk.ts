@@ -107,7 +107,7 @@ function rumourOption(g: Game, e: Entity) {
 
 // ---------------------------------------------------------------- shops
 /** Item ids merchants can stock (prices live on ItemDef.price). */
-export const SHOP_TABLE = ['potion_red', 'potion_red', 'potion_green', 'scroll', 'food', 'food', 'torch', 'dagger', 'spear', 'sword', 'mace', 'axe', 'leather_armor', 'chain_armor', 'shield'];
+export const SHOP_TABLE = ['potion_red', 'potion_red', 'potion_green', 'scroll', 'food', 'food', 'torch', 'dagger', 'spear', 'sword', 'mace', 'axe', 'leather_armor', 'chain_armor', 'shield', 'potion_haste', 'potion_purity', 'scroll_teleport', 'scroll_identify'];   // v0.7: new kinds show once identified
 const CAPITAL_GOODS = ['chain_armor', 'sword', 'axe'];
 /** Buy multiplier and sell fraction by the merchant's town tier; missing tiers do not trade. */
 export const SHOP_TIERS: Record<string, { buy: number; sell: number }> = { Revered: { buy: 0.7, sell: 0.5 }, Favored: { buy: 0.85, sell: 0.5 }, Neutral: { buy: 1, sell: 0.4 } };
@@ -138,28 +138,29 @@ export const sellPrice = (g: Game, e: Entity, id: string) => { const t = shopTie
 /** What is on the counter now: list index k + item + price. */
 export function buyList(g: Game, e: Entity) {
   const st = shopState(g, e);
-  return stockList(g, e).map((id, k) => ({ k, id, price: buyPrice(g, e, id) ?? 0 })).filter(r => !st.bought.includes(r.k));
+  return stockList(g, e).map((id, k) => ({ k, id, price: buyPrice(g, e, id) ?? 0 })).filter(r => !st.bought.includes(r.k) && g.isKnown(r.id));   // v6: known kinds only
 }
-/** Inventory rows the merchant would look at (anything with a price; equipped ones are refused). */
+/** Inventory rows the merchant would look at (anything with a price; equipped ones and v6 unknown kinds are refused). */
 export function sellList(g: Game, e: Entity) {
-  return g.inv.map((s, i) => ({ i, id: s.id, qty: s.qty, price: sellPrice(g, e, s.id) ?? 0, equipped: [g.weapon, g.armor, g.shield, g.amulet].includes(s.id) }))
+  return g.inv.map((s, i) => ({ i, id: s.id, qty: s.qty, price: sellPrice(g, e, s.id) ?? 0, equipped: [g.weapon, g.armor, g.shield, g.amulet].includes(s.id), mystery: !g.isKnown(s.id) }))
     .filter(r => priceOf(r.id) !== undefined);
 }
 export function buy(g: Game, e: Entity, row: number): boolean {
   if (!shopTier(g, e)) { g.log(`${who(e, true)} won't trade with you.`, '#ff9040'); return false; }
   const r = buyList(g, e)[row]; if (!r) return false;
-  if (g.gold < r.price) { g.log(`You can't afford the ${ITEMS[r.id].name} (${r.price} gold).`, '#ff8080'); return false; }
+  if (g.gold < r.price) { g.log(`You can't afford the ${g.itemName(r.id)} (${r.price} gold).`, '#ff8080'); return false; }
   if (g.inv.length >= 26 && !g.inv.some(s => s.id === r.id)) { g.log('Your pack is full.', '#ff8080'); return false; }
   g.gold -= r.price; addItem(g, r.id, 1); shopState(g, e).bought.push(r.k);
-  g.log(`You buy ${ITEMS[r.id].name} for ${r.price} gold.`, '#ffd700');
+  g.log(`You buy ${g.itemName(r.id)} for ${r.price} gold.`, '#ffd700');
   return true;
 }
 export function sell(g: Game, e: Entity, row: number): boolean {
   if (!shopTier(g, e)) { g.log(`${who(e, true)} won't trade with you.`, '#ff9040'); return false; }
   const r = sellList(g, e)[row]; if (!r) return false;
+  if (r.mystery) { g.log(`${who(e, true)} says: "I don't trade in mysteries."`, '#c0b090'); return false; }
   if (r.equipped) { g.log(`You are using your ${ITEMS[r.id].name}. Unequip it first.`, '#ff8080'); return false; }
   removeItem(g, r.id, 1); g.gold += r.price;
-  g.log(`You sell ${ITEMS[r.id].name} for ${r.price} gold.`, '#ffd700');
+  g.log(`You sell ${g.itemName(r.id)} for ${r.price} gold.`, '#ffd700');
   return true;
 }
 function addItem(g: Game, id: string, n: number) { const s = g.inv.find(x => x.id === id); if (s) s.qty += n; else g.inv.push({ id, qty: n }); }
@@ -280,7 +281,7 @@ function reward(g: Game, q: Quest) {
   g.gold += q.gold;
   g.changeRep(town, def.rep); g.changeRep('crown', 5); g.met.add(town);
   let extra = '';
-  if (q.item) { addItem(g, q.item, 1); extra = ` and ${ITEMS[q.item].name}`; }
+  if (q.item) { addItem(g, q.item, 1); extra = ` and ${g.itemName(q.item)}`; }
   g.log(`Reward: ${q.gold} gold${extra}. (${g.factionName(town)} +${def.rep}, Crown +5)`, '#ffd700');
 }
 function completeQuest(g: Game, q: Quest, giver: Entity) {

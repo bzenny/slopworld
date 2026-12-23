@@ -42,6 +42,7 @@ addEventListener('keydown', ev => {
     const ch = game.pendingChoice;
     const letter = /^[a-z]$/.test(key) ? key.charCodeAt(0) - 97 : -1;
     if (ch.kind === 'mutation' && /^[a-c]$/.test(key)) game.act({ t: 'choose', index: letter });
+    else if (ch.kind === 'skill' || ch.kind === 'identify') { if (letter >= 0) game.act({ t: 'choose', index: letter }); }   // v6: must pick
     else if (ch.kind === 'talk') { if (letter >= 0) game.act({ t: 'choose', index: letter }); else if (key === 'Escape') game.act({ t: 'choose', index: ch.options.length - 1 }); }   // Esc = Bye
     else if (ch.kind === 'trade') { if (letter >= 0) game.act({ t: 'choose', index: letter }); else if (key === 'Tab') game.act({ t: 'choose', index: -2 }); else if (key === 'Escape') game.act({ t: 'choose', index: -1 }); }
     else if (ch.kind !== 'mutation' && (key === 'y' || key === 'n' || key === 'Escape')) game.act({ t: 'choose', index: key === 'y' ? 0 : 1 });
@@ -58,7 +59,8 @@ addEventListener('keydown', ev => {
   if (r.overlay) {
     if (r.overlay === 'journal' && key === 'Tab') r.journalTab = r.journalTab === 'lore' ? 'quests' : 'lore';
     else if (r.overlay === 'inv' && /^[a-z]$/.test(key)) { game.act({ t: 'use', index: key.charCodeAt(0) - 97 }); r.overlay = null; }
-    else if (key === 'Escape' || key === r.overlay[0] || key === '?' || key === 'i' || key === 'm' || key === 'v' || key === 'q') r.overlay = null;
+    else if (r.overlay === 'craft' && /^[a-w]$/.test(key)) { if (game.act({ t: 'craft', index: key.charCodeAt(0) - 97 })) { r.fxFrame = r.frame; r.overlay = null; } }
+    else if (key === 'Escape' || key === r.overlay[0] || key === '?' || key === 'i' || key === 'm' || key === 'v' || key === 'q' || key === 'x') r.overlay = null;
     ev.preventDefault(); r.draw(game); return;
   }
   let cmd: Cmd | null = null;
@@ -80,6 +82,7 @@ addEventListener('keydown', ev => {
   else if (key === 'v') r.overlay = 'rep';
   else if (key === 'q') r.overlay = 'journal';   // q: journal (Tab: lore / quests); j stays vi-down
   else if (key === 'i') r.overlay = 'inv';
+  else if (key === 'x') r.overlay = 'craft';   // v6
   else if (key === 'm') r.overlay = 'map';
   else if (key === '?') r.overlay = 'help';
   else if (key === 't') r.useSprites = !r.useSprites;

@@ -1,14 +1,14 @@
 // Headless verification: world contract checks for 3 seeds + a bot that plays ~2000 turns.
 import * as ROT from 'rot-js';
 import { createHash } from 'crypto';
-import { CREATURES, Entity, ITEMS, MUTATIONS, walkable } from '../src/defs';
+import { CREATURES, Entity, ITEMS, MUTATIONS, SKILLS, SLOP_THRESHOLDS, walkable } from '../src/defs';
 import { rulerName } from '../src/history';
 import { bookLore, compass, gravestoneLore, relicLine, rumourLore, statueLore } from '../src/lore';
 import { generateLevel, MAX_DEPTH } from '../src/dungeon';
 import { Choice, Game } from '../src/game';
 import { bfs, DIRS8 } from '../src/rng';
 import { generateWorld } from '../src/world';
-import { buyList, buyPrice, DISLIKED_LINES, giverCity, giverMarker, QUESTS, questOffer, sellList, stockList, SHOP_TIERS, buy as shopBuy } from '../src/talk';
+import { buyList, buyPrice, DISLIKED_LINES, giverCity, giverMarker, QUESTS, questOffer, sellList, stockList, SHOP_TIERS, buy as shopBuy, sell as shopSell } from '../src/talk';
 
 let failures = 0;
 // v5 talk helpers
@@ -84,13 +84,14 @@ for (const seed of [1, 42, 12345]) {
     }
     return m.down ?? null;
   };
-  let picks = 0, spits = 0, accepted = 0;
+  let picks = 0, spits = 0, accepted = 0, skillPicks = 0;
   for (let i = 0; i < 2000; i++) {
     if (g.dead) { deaths++; games++; g = new Game(777 + games); path = []; continue; }
     if (g.pendingChoice) {
       const ch = g.pendingChoice;
       if (ch.kind === 'talk') { const k = ch.options.indexOf('work'); if (k >= 0) accepted++; g.act({ t: 'choose', index: k >= 0 ? k : ch.options.length - 1 }); continue; }
       if (ch.kind === 'trade') { g.act({ t: 'choose', index: -1 }); continue; }
+      if (ch.kind === 'skill') { g.act({ t: 'choose', index: 0 }); skillPicks++; continue; }   // v6: first offer
       g.act({ t: 'choose', index: ch.kind === 'mutation' ? Math.floor(Math.random() * ch.options.length) : 1 }); if (ch.kind === 'mutation') picks++; continue;
     }
     if (i % 50 === 49) g.addSlop(4);   // keep the mutation path exercised
@@ -131,6 +132,7 @@ for (const seed of [1, 42, 12345]) {
   console.log(`bot: 2000 steps in ${Date.now() - t0}ms, games ${games}, deaths ${deaths}, maps visited ${mapsVisited.size}, max depth ${maxDepth}, level ${g.level}, gold ${g.gold}, kills ${g.kills}, mutation picks ${picks}, spits ${spits}, slop ${g.player.slop}, mutations [${g.player.mutations}]`);
   check(picks > 0, 'bot made mutation picks');
   check(mapsVisited.size >= 3, 'bot visited several maps');
+  console.log(`P5-10 bot: completed ${games} game(s), level ${g.level}, skill picks ${skillPicks}, skills [${g.skillLine()}], known [${[...g.known]}]`);
   console.log(`P4-10 bot: quests accepted ${accepted}, quests [${g.quests.map(q => `${q.tpl}:${q.status}`)}]`);
   check(accepted > 0, 'P4-10 bot accepted a quest from a giver');
   console.log(`P3-10 bot lore: ${g.lore.size}/${g.loreTotal()} facts known [${[...g.lore]}]`);
@@ -244,7 +246,7 @@ const openSpot = (g: Game): void => {   // move the player to a 3x3 patch of pla
   h.addEffect(h.player, 'glowing', 33); h.addSlop(5); h.computeFov();
   const blob = h.toSave(), h2 = Game.fromSave(blob);
   check(JSON.stringify(h2.player) === JSON.stringify(h.player) && h2.map.tiles.join() === h.map.tiles.join() && h2.map.seen.join() === h.map.seen.join() && h2.cooldowns.acid_spit === h.cooldowns.acid_spit, 'save v2 round-trip (effects, mutations, slop, tiles, seen)');
-  check(JSON.parse(blob).v === 5, 'save is v5');
+  check(JSON.parse(blob).v === 6, 'save is v6');
   const fresh = new Game(1).toSave();
   console.log(`save v2: fresh overworld ${(fresh.length / 1024).toFixed(1)} KB, mutated game ${(blob.length / 1024).toFixed(1)} KB`);
   check(fresh.length < 120 * 1024, 'overworld save < 120 KB');
@@ -511,7 +513,7 @@ const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math
   sg.read(bookLore(sg.hist, sg.continent.cities, sr.id, 0)); sg.lore.add(`r${sr.id}:relic`);
   const slot = (['weapon', 'armor', 'shield', 'amulet'] as const).find(k => sg[k] === sr.relic)!;
   const sblob = sg.toSave(), sg2 = Game.fromSave(sblob);
-  const v4ok = JSON.parse(sblob).v === 5 && [...sg2.lore].join() === [...sg.lore].join() && sg2[slot] === sr.relic && sg2.atk === sg.atk && sg2.def === sg.def;
+  const v4ok = JSON.parse(sblob).v === 6 && [...sg2.lore].join() === [...sg.lore].join() && sg2[slot] === sr.relic && sg2.atk === sg.atk && sg2.def === sg.def;
   const v3 = JSON.parse(sblob); v3.v = 3; delete v3.lore; delete v3.amulet; if (slot === 'amulet') v3.inv = v3.inv.filter((s: { id: string }) => s.id !== sr.relic);
   for (const sm of v3.maps) for (const it of sm.items) if (ITEMS[it.id]?.kind === 'book') it.id = 'scroll';   // v3 worlds had no books
   const sg3 = Game.fromSave(JSON.stringify(v3));
@@ -611,7 +613,7 @@ const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math
     g.player.x = ent.x; g.player.y = ent.y; g.act({ t: 'down' }); calm(g);
     const sewerId = g.map.id;
     for (let k = 0; k < q.need; k++) { const r = spawnNear(g, k % 2 ? 'slime' : 'rat', 0, 1); while (r.hp > 0) g.attack(g.player, r); }
-    g.act({ t: 'wait' });
+    closeAll(g); g.act({ t: 'wait' });   // v6: level-ups queue skill picks
     const told = g.messages.some(m => m.text.startsWith('Quest complete: return to'));
     g.player.x = g.map.up![0]; g.player.y = g.map.up![1]; g.act({ t: 'up' });
     const gold0 = g.gold, rep0 = g.baseRep(town), crown0 = g.baseRep('crown');
@@ -692,7 +694,7 @@ const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math
     const fol = spawnNear(g, 'townsfolk', 0, 1); Object.assign(fol, { follower: true, name: 'Test', faction: 'town:0' });
     const mer = g.map.entities.find(x => x.kind === 'merchant')!; g.gold = 500; shopBuy(g, mer, 0);
     const blob = g.toSave(), g2 = Game.fromSave(blob), mer2 = g2.map.entities.find(x => x.uid === mer.uid)!;
-    const ok = JSON.parse(blob).v === 5 && JSON.stringify(g2.quests) === JSON.stringify(g.quests) && g2.map.entities.some(x => x.uid === fol.uid && x.follower && x.name === 'Test')
+    const ok = JSON.parse(blob).v === 6 && JSON.stringify(g2.quests) === JSON.stringify(g.quests) && g2.map.entities.some(x => x.uid === fol.uid && x.follower && x.name === 'Test')
       && JSON.stringify(buyList(g2, mer2)) === JSON.stringify(buyList(g, mer)) && givers(g2).length === givers(g).length;
     const v4 = JSON.parse(blob); v4.v = 4; delete v4.quests; delete v4.questCounts; delete v4.shopState;
     for (const sm of v4.maps) for (const x of sm.entities) { delete x.giver; delete x.name; delete x.follower; }
@@ -704,6 +706,163 @@ const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math
     console.log(`P4-9 save v5: ${(blob.length / 1024).toFixed(0)} KB, quest ${q.tpl} ${g2.quests[0]?.count}/${g2.quests[0]?.need}, follower ${g2.map.entities.find(x => x.follower)?.name}, stock ${buyList(g2, mer2).length} items -> ${ok ? 'ok' : 'BAD'}; v4 -> v5 quests [] + ${givers(g4).length} givers ${v4ok ? 'ok' : 'BAD'}; v1 -> v5 ${v1ok ? 'ok' : 'BAD'}`);
     check(ok, 'P4-9 save v5 round trip: quest progress, follower, shop purchases');
     check(v4ok && v1ok, 'P4-9 v4 and v1 saves migrate (no quests, givers chosen again)');
+  }
+}
+
+
+// ---- Phase 5: unknown items, skills, light crafting (CONTRACT-v6 §6) ----
+{
+  const POTS = Object.keys(ITEMS).filter(id => ITEMS[id].ident && ITEMS[id].kind === 'potion');
+  const SCROLLS = Object.keys(ITEMS).filter(id => ITEMS[id].ident && ITEMS[id].kind === 'scroll');
+  const fresh = (seed = 42): Game => {   // a quiet spot on the overworld, nothing nearby, empty pack
+    const g = new Game(seed); openSpot(g);
+    g.map.entities = g.map.entities.filter(e => Math.abs(e.x - g.player.x) > 20 || Math.abs(e.y - g.player.y) > 20);
+    g.map.items = g.map.items.filter(i => Math.abs(i.x - g.player.x) > 2 || Math.abs(i.y - g.player.y) > 2);
+    g.inv = []; g.player.hp = g.player.maxHp = 500; g.computeFov(); return g;
+  };
+  const give = (g: Game, id: string, qty = 1) => { const k = g.inv.findIndex(s => s.id === id); if (k >= 0) { g.inv[k].qty += qty; return k; } g.inv.push({ id, qty }); return g.inv.length - 1; };
+  const has = (g: Game, id: string) => g.inv.find(s => s.id === id)?.qty ?? 0;
+
+  // 1. appearances
+  {
+    const a = new Game(42), b = new Game(42), c = new Game(43);
+    const same = JSON.stringify(a.looks) === JSON.stringify(b.looks), differs = JSON.stringify(a.looks) !== JSON.stringify(c.looks);
+    const cols = new Set(POTS.map(id => a.looks[id])), labels = new Set(SCROLLS.map(id => a.looks[id]));
+    console.log(`P5-1 looks seed 42: ${POTS.map(id => `${id.slice(7)}=${a.looks[id]}`).join(' ')}; ${SCROLLS.map(id => a.itemName(id)).join(' / ')}; same seed ${same}, seed 43 differs ${differs}; start known [${[...a.known]}] as "${a.itemName('potion_red')}", "${a.itemName('potion_green')}"`);
+    check(same && differs && POTS.length === 6 && cols.size === 6 && labels.size === SCROLLS.length && SCROLLS.length === 5
+      && a.isKnown('potion_red') && a.isKnown('potion_green') && a.itemName('potion_red') === 'red potion' && a.itemName('potion_green') === 'green potion' && a.unknownKinds().length === 11, 'P5-1 appearances deterministic, 6 distinct colours, unique labels, red + green known');
+  }
+  // 2. learning by use + every potion effect
+  {
+    const out: string[] = []; let ok = true;
+    for (const id of POTS) {
+      const g = fresh(), p = g.player;
+      if (id === 'potion_purity') p.slop = 45;
+      const atk0 = p.atk, slop0 = p.slop ?? 0, before = g.itemName(id), k = give(g, id);
+      g.act({ t: 'use', index: k });
+      const after = g.itemName(id), look = g.looks[id];
+      const eff = { potion_haste: g.hasEffect(p, 'hasted'), potion_slop: p.slop === slop0 + 15, potion_purity: p.slop === 40,
+        potion_confusion: g.hasEffect(p, 'confused'), potion_poison: p.effects!.some(f => f.id === 'poisoned' && f.mag === 2 && f.turns >= 7), potion_might: p.atk === atk0 + 1 }[id];
+      const named = before === `${look} potion` && after === `${ITEMS[id].name} (${look})` && g.isKnown(id) && g.messages.some(m => m.text === `It was a ${ITEMS[id].name}!`);
+      if (!eff || !named) ok = false;
+      out.push(`${before} -> ${after} [${eff ? 'ok' : 'BAD'}]`);
+    }
+    const pg = fresh(); pg.player.slop = 25; pg.act({ t: 'use', index: give(pg, 'potion_purity') });
+    console.log(`P5-2 drink: ${out.join('; ')}; purity at 25 -> ${pg.player.slop} (floor ${Math.max(...SLOP_THRESHOLDS.filter(t => t <= 25))})`);
+    check(ok && pg.player.slop === 20, 'P5-2 drinking identifies; haste, slop +/-, confusion, poison, might work; purity keeps the last threshold');
+  }
+  // 3. scrolls
+  {
+    const g = fresh(), p = g.player, x0 = p.x, y0 = p.y;
+    g.act({ t: 'use', index: give(g, 'scroll_teleport') });
+    const tele = (p.x !== x0 || p.y !== y0) && walkable(g.tileAt(p.x, p.y)) && g.isKnown('scroll_teleport');
+    const i1 = fresh(); give(i1, 'potion_haste'); i1.act({ t: 'use', index: give(i1, 'scroll_identify') });
+    const one = i1.isKnown('potion_haste') && !i1.pendingChoice;
+    const i2 = fresh(); give(i2, 'potion_haste'); give(i2, 'potion_might'); i2.act({ t: 'use', index: give(i2, 'scroll_identify') });
+    const ch = i2.pendingChoice, opts = ch?.kind === 'identify' ? ch.options : [];
+    i2.act({ t: 'choose', index: 1 });
+    const two = opts.length === 2 && i2.isKnown(opts[1]) && !i2.isKnown(opts[0]);
+    const f = fresh(); f.level = 3; const weak = spawnNear(f, 'goblin', 1, 0), tough = spawnNear(f, 'goblin', -1, 0);
+    weak.hp = 5; tough.hp = tough.maxHp = 50; f.computeFov();
+    const kills0 = f.kills, xp0 = f.xp;
+    f.act({ t: 'use', index: give(f, 'scroll_fire') });
+    const fire = weak.hp <= 0 && f.kills === kills0 + 1 && f.xp > xp0 && tough.hp === 50 - (3 + 4);
+    const l = fresh(), lore0 = l.lore.size; l.act({ t: 'use', index: give(l, 'scroll_lore') });
+    console.log(`P5-3 scrolls: teleport (${x0},${y0}) -> (${p.x},${p.y}) ${tele}; identify 1 unknown -> direct ${one}, 2 unknown -> choice [${opts.map(id => i2.itemName(id))}] ${two}; fire: kill credit ${f.kills - kills0}, other goblin 50 -> ${tough.hp}; lore ${lore0} -> ${l.lore.size}`);
+    check(tele && one && two && fire && l.lore.size === lore0 + 1, 'P5-3 teleport, identify (choice when 2+), fire (kill credit), lore');
+  }
+  // 4. shops
+  {
+    const g = new Game(42), mer = g.map.entities.find(e => e.kind === 'merchant')!;
+    g.rep[mer.faction!] = 10; g.inv = [{ id: 'potion_haste', qty: 1 }];
+    const counterKnown = buyList(g, mer).every(r => g.isKnown(r.id)), stockedMapping = stockList(g, mer).includes('scroll');
+    const row = sellList(g, mer).findIndex(r => r.id === 'potion_haste'), gold0 = g.gold;
+    const refused = !shopSell(g, mer, row) && has(g, 'potion_haste') === 1 && g.gold === gold0 && g.messages.some(m => m.text.includes("I don't trade in mysteries."));
+    g.known.add('potion_haste'); g.known.add('scroll');
+    const sold = shopSell(g, mer, sellList(g, mer).findIndex(r => r.id === 'potion_haste')) && g.gold > gold0 && !has(g, 'potion_haste');
+    const mappingNow = buyList(g, mer).some(r => r.id === 'scroll');
+    console.log(`P5-4 shops: counter all known ${counterKnown} (merchant stocks mapping ${stockedMapping}, listed once known ${mappingNow}); unknown haste refused ${refused}; after identify sold for ${g.gold - gold0} g ${sold}`);
+    check(counterKnown && refused && sold && (!stockedMapping || mappingNow), 'P5-4 shops: no unknown kinds listed or bought; identified kinds sell');
+  }
+  // 5. skills
+  {
+    const g = fresh(); (g as any).gainXp(g.xpNext);
+    const ch = g.pendingChoice, opts = ch?.kind === 'skill' ? ch.options : [];
+    const offerOk = g.level === 2 && opts.length === 3 && new Set(opts).size === 3 && opts.every(id => SKILLS[id] && g.skill(id) < SKILLS[id].ranks);
+    g.act({ t: 'choose', index: 0 });
+    const t = fresh(), hp0 = t.player.maxHp; t.gainSkill('tough'); const one = t.player.maxHp - hp0;
+    t.gainSkill('tough'); t.gainSkill('tough'); t.gainSkill('tough');
+    const toughGone = t.skill('tough') === 3 && t.player.maxHp === hp0 + 24 && [...Array(40).keys()].every(L => !t.skillOffers(L + 2).includes('tough'));
+    const d = fresh(); d.skills.dodge = 2; const rat = spawnNear(d, 'rat'); let dodges = 0;
+    for (let i = 0; i < 1000; i++) { d.messages.length = 0; d.attack(rat, d.player); if (d.messages.some(m => m.text.startsWith('You dodge'))) dodges++; d.player.hp = d.player.maxHp; }
+    const cl = fresh(); cl.skills.cleave = 1; const a1 = spawnNear(cl, 'goblin', 1, 0), a2 = spawnNear(cl, 'goblin', 0, 1); a1.hp = 1; a2.hp = a2.maxHp = 500;
+    let cleaved = false;
+    for (let i = 0; i < 20 && !cleaved; i++) { a1.hp = 1; if (!cl.map.entities.includes(a1)) { cl.map.entities.push(a1); } const n = cl.messages.length; cl.attack(cl.player, a1); cleaved = a1.hp <= 0 && cl.messages.slice(n).some(m => m.text === 'You cleave on!'); }
+    const h = fresh(); h.skills.herbalism = 1; h.map.items.push({ id: 'potion_might', x: h.player.x, y: h.player.y, qty: 1 }); h.act({ t: 'pickup' });
+    const herb = h.isKnown('potion_might');
+    const sw = fresh(), before = sw.playerCanWalk('ow_water'); sw.gainSkill('swim');
+    const swim = !before && sw.playerCanWalk('ow_water');
+    console.log(`P5-5 skills: L2 offer [${opts}] ${offerOk}; tough +${one} each, 3 ranks -> max ${t.player.maxHp - hp0} and never offered again ${toughGone}; Dodge II ${dodges}/1000 dodged; cleave ${cleaved}; herbalism knows ${h.itemName('potion_might')} ${herb}; swim water ${before} -> ${swim}; sidebar "${t.skillLine()}"`);
+    check(offerOk && one === 8 && toughGone && dodges > 170 && dodges < 230 && cleaved && herb && swim, 'P5-5 skill offers, Toughness, Dodge II ~20%, Cleave, Herbalism, Swim');
+  }
+  // 6. lockpick: 50 chests, same RNG with and without
+  {
+    const chests = (lock: boolean) => {
+      const g = fresh(); if (lock) g.skills.lockpick = 1;
+      const m = g.map, p = g.player, i = p.y * m.w + p.x + 1; let gold = 0, items = 0;
+      for (let k = 0; k < 50; k++) {
+        ROT.RNG.setSeed(1000 + k); m.tiles[i] = 'chest_closed'; m.items = m.items.filter(it => it.x !== p.x + 1 || it.y !== p.y);
+        g.act({ t: 'move', dx: 1, dy: 0 });
+        for (const it of m.items.filter(it => it.x === p.x + 1 && it.y === p.y)) if (it.id === 'gold') gold += it.qty; else items++;
+      }
+      return { gold, items };
+    };
+    const a = chests(false), b = chests(true);
+    console.log(`P5-6 lockpick over 50 chests: gold ${a.gold} -> ${b.gold} (x${(b.gold / a.gold).toFixed(2)}), items ${a.items} -> ${b.items}`);
+    check(a.gold > 0 && b.gold === a.gold * 2 && b.items === a.items + 50, 'P5-6 Lockpick: double chest gold and one extra item per chest');
+  }
+  // 7. crafting
+  {
+    const g = fresh(), p = g.player, m = g.map, i = p.y * m.w + p.x;
+    m.tiles[i] = 'sewer_sludge'; g.act({ t: 'pickup' });
+    const jar = has(g, 'slop_jar') === 1 && m.tiles[i] === 'sewer_floor';
+    m.tiles[i] = 'ow_grass';
+    give(g, 'potion_haste'); give(g, 'slop_jar');
+    const made = g.act({ t: 'craft', index: 0 }) && has(g, 'mutagen') === 1 && !has(g, 'potion_haste') && has(g, 'slop_jar') === 1 && !g.isKnown('potion_haste');
+    const s0 = p.slop ?? 0; g.act({ t: 'use', index: g.inv.findIndex(s => s.id === 'mutagen') });
+    const ch = g.pendingChoice, muta = made && p.slop === s0 + 10 && ch?.kind === 'mutation' && ch.options.length === 3;
+    closeAll(g);
+    give(g, 'food'); give(g, 'potion_green'); const salveMade = g.act({ t: 'craft', index: 1 }) && has(g, 'salve') === 1;
+    g.addEffect(p, 'poisoned', 9); g.addEffect(p, 'bleeding', 9); g.act({ t: 'use', index: g.inv.findIndex(s => s.id === 'salve') });
+    const salve = salveMade && !g.hasEffect(p, 'poisoned') && !g.hasEffect(p, 'bleeding');
+    give(g, 'torch'); const lanMade = g.act({ t: 'craft', index: 2 }) && has(g, 'slop_lantern') === 1 && !has(g, 'torch') && !has(g, 'slop_jar');
+    g.act({ t: 'use', index: g.inv.findIndex(s => s.id === 'slop_lantern') });
+    const lantern = lanMade && g.torchTurns === 799 && g.hasEffect(p, 'glowing');
+    const n0 = g.inv.length, t0 = g.turn, refused = !g.act({ t: 'craft', index: 0 }) && g.inv.length === n0 && g.turn === t0;
+    console.log(`P5-7 crafting: sludge -> jar ${jar}; mutagen +${(p.slop ?? 0) - s0} slop, pick of ${ch?.kind === 'mutation' ? ch.options.length : 0} ${muta}; salve cures ${salve}; lantern ${g.torchTurns + 1} turns, glowing ${g.hasEffect(p, 'glowing')} ${lantern}; unmakeable refused ${refused}`);
+    check(jar && muta && salve && lantern && refused, 'P5-7 gather jar, mutagen, salve, slop lantern, unmakeable refused');
+  }
+  // 8. save v6 + migrations
+  {
+    const g = fresh(); g.known.add('potion_haste'); g.skills = { dodge: 2, swim: 1 }; give(g, 'food'); give(g, 'potion_green'); g.act({ t: 'craft', index: 1 });
+    const blob = g.toSave(), g2 = Game.fromSave(blob);
+    const ok = JSON.parse(blob).v === 6 && [...g2.known].sort().join() === [...g.known].sort().join() && JSON.stringify(g2.skills) === JSON.stringify(g.skills) && has(g2, 'salve') === 1 && g2.itemName('potion_haste') === g.itemName('potion_haste');
+    const v5 = JSON.parse(blob); v5.v = 5; delete v5.known; delete v5.skills; v5.level = 4;
+    const g5 = Game.fromSave(JSON.stringify(v5));
+    const v5ok = [...g5.known].sort().join() === 'potion_green,potion_red' && !Object.keys(g5.skills).length && g5.level === 4 && !g5.pendingChoice;
+    const o = new Game(11), p1 = { ...o.player } as any; delete p1.effects; delete p1.mutations; delete p1.slop;
+    const v1 = JSON.stringify({ v: 1, seed: 11, mapId: o.map.id, player: p1, level: 1, xp: 0, gold: 7, turn: 40, inv: o.inv, weapon: o.weapon, armor: o.armor, shield: null, torchTurns: 0, poison: 0, kills: 0, messages: [], maps: [{ id: o.map.id, tiles: o.map.tiles, seen: Array.from(o.map.seen), entities: o.map.entities.map(x => ({ ...x, faction: undefined, giver: undefined, name: undefined, hostile: !['town', 'crown'].includes(CREATURES[x.kind].faction!) })), items: o.map.items }] });
+    const g1 = Game.fromSave(v1), v1ok = g1.gold === 7 && g1.known.size === 2 && !Object.keys(g1.skills).length;
+    console.log(`P5-8 save v6: known [${[...g2.known]}], skills ${JSON.stringify(g2.skills)}, salve ${has(g2, 'salve')} -> ${ok ? 'ok' : 'BAD'}; v5 (level 4) -> known [${[...g5.known]}], skills {}, no catch-up pick ${v5ok ? 'ok' : 'BAD'}; v1 -> v6 ${v1ok ? 'ok' : 'BAD'}`);
+    check(ok && v5ok && v1ok, 'P5-8 save v6 keeps known, skills, crafted item; v5 and v1 migrate');
+  }
+  // 9. no layout drift
+  {
+    const c8 = generateWorld(42).continents[0];
+    const hash = createHash('sha1').update(c8.overworld.tiles.join(',') + '#' + c8.entrances.map(e => `${e.id}:${e.theme}:${e.x},${e.y}`).join('|')).digest('hex').slice(0, 12);
+    const g = new Game(42), lvl = generateLevel(42, g.continent.entrances[0], 1, 0);
+    console.log(`P5-9 seed 42 overworld hash ${hash} (expected 7e929f514c1c); ${g.continent.entrances[0].id}:1 loot now [${lvl.items.map(i => i.id)}] (LOOT gained 10 entries: item ids drift, positions do not)`);
+    check(hash === '7e929f514c1c', 'P5-9 world layout unchanged (P3-8 hash)');
   }
 }
 

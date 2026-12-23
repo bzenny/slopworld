@@ -13,6 +13,10 @@ export interface ItemDef {
   powers?: string[];          // RELIC_POWERS ids, live while equipped
   lore?: [number, number];    // book: (ruler id, event index)
   price?: number;             // shop price (CONTRACT-v5 §2); relics, gold and keys have none
+  ident?: boolean;            // v6: shuffled appearance (potions) or label (scrolls) until identified
+  light?: number; glow?: boolean;   // torch: turns of light; slop lantern also glows
+  cures?: string[];           // effects removed when quaffed
+  use?(g: Game): boolean | void;    // v6 potions/scrolls: false = not used up (no turn)
 }
 
 const T = (name: string, glyph: string, fg: string, bg: string, walk: boolean, opaque: boolean, under?: string): TileDef =>
@@ -147,7 +151,7 @@ export const repTier = (n: number) => REP_TIERS.find(t => n >= t.min)!;
 export const ITEMS: Record<string, ItemDef> = {
   potion_red: { name: 'red potion', glyph: '!', fg: '#ff4040', kind: 'potion', heal: 20, price: 30 },
   potion_green: { name: 'green potion', glyph: '!', fg: '#40ff40', kind: 'potion', heal: 8, price: 15 },
-  scroll: { name: 'scroll of mapping', glyph: '?', fg: '#f0e0c0', kind: 'scroll', price: 40 },
+  scroll: { name: 'scroll of mapping', glyph: '?', fg: '#f0e0c0', kind: 'scroll', price: 40, ident: true },
   dagger: { name: 'dagger', glyph: ')', fg: '#c0c0d0', kind: 'weapon', atk: 2, price: 20 },
   sword: { name: 'sword', glyph: ')', fg: '#e0e0f0', kind: 'weapon', atk: 4, price: 60 },
   axe: { name: 'axe', glyph: ')', fg: '#d0b090', kind: 'weapon', atk: 5, twoHanded: true, price: 80 },
@@ -159,8 +163,36 @@ export const ITEMS: Record<string, ItemDef> = {
   gold: { name: 'gold', glyph: '$', fg: '#ffd700', kind: 'gold' },
   food: { name: 'ration', glyph: '%', fg: '#d0a060', kind: 'food', heal: 6, price: 8 },
   key: { name: 'old key', glyph: '-', fg: '#ffd040', kind: 'misc' },
-  torch: { name: 'torch', glyph: '|', fg: '#ffa030', kind: 'torch', price: 10 },
+  torch: { name: 'torch', glyph: '|', fg: '#ffa030', kind: 'torch', price: 10, light: 400 },
+  // v6 (CONTRACT-v6 §1): shuffled potions and scrolls; behaviour lives in Game (drink / readScroll helpers)
+  potion_haste: { name: 'potion of haste', glyph: '!', fg: '#c0c0c0', kind: 'potion', price: 40, ident: true, use: g => g.addEffect(g.player, 'hasted', 20) },
+  potion_slop: { name: 'potion of slop', glyph: '!', fg: '#c0c0c0', kind: 'potion', price: 20, ident: true, use: g => g.addSlop(15) },
+  potion_purity: { name: 'potion of purity', glyph: '!', fg: '#c0c0c0', kind: 'potion', price: 50, ident: true, use: g => g.purify(15) },
+  potion_confusion: { name: 'potion of confusion', glyph: '!', fg: '#c0c0c0', kind: 'potion', price: 10, ident: true, use: g => g.addEffect(g.player, 'confused', 10) },
+  potion_poison: { name: 'potion of poison', glyph: '!', fg: '#c0c0c0', kind: 'potion', price: 10, ident: true, use: g => g.addEffect(g.player, 'poisoned', 8, 2) },
+  potion_might: { name: 'potion of might', glyph: '!', fg: '#c0c0c0', kind: 'potion', price: 150, ident: true, use: g => { g.player.atk += 1; g.log('You feel mighty. (+1 atk)', '#ffd060'); } },
+  scroll_teleport: { name: 'scroll of teleportation', glyph: '?', fg: '#f0e0c0', kind: 'scroll', sprite: 'scroll', price: 30, ident: true, use: g => g.teleport() },
+  scroll_identify: { name: 'scroll of identify', glyph: '?', fg: '#f0e0c0', kind: 'scroll', sprite: 'scroll', price: 40, ident: true, use: g => g.identifyPick() },
+  scroll_fire: { name: 'scroll of fire', glyph: '?', fg: '#f0e0c0', kind: 'scroll', sprite: 'scroll', price: 50, ident: true, use: g => g.fireScroll() },
+  scroll_lore: { name: 'scroll of lore', glyph: '?', fg: '#f0e0c0', kind: 'scroll', sprite: 'scroll', price: 30, ident: true, use: g => g.loreScroll() },
+  // v6 §3: crafting
+  slop_jar: { name: 'slop jar', glyph: '!', fg: '#8ab040', kind: 'misc' },
+  mutagen: { name: 'mutagen', glyph: '!', fg: '#c0ff40', kind: 'potion', price: 60, use: g => g.mutagen() },
+  salve: { name: 'salve', glyph: '!', fg: '#f0c0a0', kind: 'potion', heal: 12, price: 25, cures: ['bleeding', 'poisoned'] },
+  slop_lantern: { name: 'slop lantern', glyph: '|', fg: '#a0ff80', kind: 'torch', price: 40, light: 800, glow: true },
 };
+
+/** v6 §1: potion appearances (sprite pot_<id>) and scroll-label syllables; shuffled per seed by hashSeed(seed, 'ident'). */
+export const POTION_LOOKS: Record<string, string> = { amber: '#ffb030', cobalt: '#3050e0', sky: '#80c8ff', black: '#505050', ochre: '#c09030', pearl: '#f0ecd8' };
+export const LABEL_SYLLABLES = ['xoth', 'vurm', 'zed', 'ka', 'lum', 'brin', 'oth', 'nax', 'ghu', 'mor', 'ith', 'pla', 'skri', 'vel', 'dun', 'aar', 'qua', 'tep'];
+
+/** v6 §3: crafting. A need is an item id, or 'kind:<kind>' for any item of that kind (never the recipe's own product). */
+export interface RecipeDef { name: string; needs: string[]; makes: string; msg: string; }
+export const RECIPES: RecipeDef[] = [
+  { name: 'Mutagen', needs: ['kind:potion', 'slop_jar'], makes: 'mutagen', msg: 'You stir the potion into the warm slop. It writhes.' },
+  { name: 'Salve', needs: ['food', 'potion_green'], makes: 'salve', msg: 'You mash the ration into the green potion: a thick salve.' },
+  { name: 'Slop lantern', needs: ['torch', 'slop_jar'], makes: 'slop_lantern', msg: 'You smear the slop over the torch head. It glows sickly green.' },
+];
 
 export const FX: Record<string, { glyph: string; fg: string }> = {
   blood: { glyph: '.', fg: '#a01010' },
@@ -192,9 +224,12 @@ export const SPAWNS: Record<Theme | 'overworld', [string, number, number][]> = {
 
 /** [itemId, minDepth, weight] */
 export const LOOT: [string, number, number][] = [
-  ['potion_red', 1, 5], ['potion_green', 1, 2], ['food', 1, 3], ['gold', 1, 6], ['scroll', 1, 1], ['torch', 1, 1], ['key', 1, 1],
+  ['potion_red', 1, 7], ['potion_green', 1, 2], ['food', 1, 3], ['gold', 1, 8], ['scroll', 1, 1], ['torch', 1, 1], ['key', 1, 1],
   ['dagger', 1, 1], ['spear', 1, 1], ['mace', 2, 1], ['sword', 2, 1], ['axe', 3, 1],
   ['leather_armor', 1, 1], ['shield', 1, 1], ['chain_armor', 2, 1],
+  // v6: unidentified potions and scrolls
+  ['potion_haste', 1, 1], ['potion_slop', 1, 1], ['potion_purity', 1, 1], ['potion_confusion', 1, 1], ['potion_poison', 1, 1], ['potion_might', 2, 1],
+  ['scroll_teleport', 1, 1], ['scroll_identify', 1, 1], ['scroll_fire', 2, 1], ['scroll_lore', 1, 1],
 ];
 
 // ---- runtime data model (shared by world/dungeon/game) ----
@@ -301,6 +336,24 @@ export const RELIC_POWERS: Record<string, RelicPower> = {
   cult_pact: { desc: 'Slop Cult +25', rep: { cult: 25 }, events: ['pact:cult'] },
   dead_pact: { desc: 'Restless Dead +100 (undead leave you be)', rep: { dead: 100 }, events: ['pact:dead'] },
   flood: { desc: 'walk in shallow water', walk: ['ow_water', 'cave_water'], events: ['flood'] },
+};
+
+// ---- v6 §2: skills (one pick per level-up from 2; Mods per rank, applied live like mutations) ----
+export interface SkillDef extends Mods {
+  name: string; ranks: number; desc: string;
+  dodge?: number;           // chance to avoid a melee hit, per rank
+  walk?: string[];
+  apply?(g: Game): void;    // once per rank gained
+}
+export const SKILLS: Record<string, SkillDef> = {
+  cleave: { name: 'Cleave', ranks: 1, desc: 'after a kill, a free attack on another adjacent foe' },
+  dodge: { name: 'Dodge', ranks: 2, desc: '10% chance per rank to avoid a melee hit', dodge: 0.1 },
+  lockpick: { name: 'Lockpick', ranks: 1, desc: 'chests give double gold and an extra item' },
+  swim: { name: 'Swim', ranks: 1, desc: 'swim through water', walk: ['ow_water', 'cave_water'] },
+  herbalism: { name: 'Herbalism', ranks: 1, desc: 'potions known on pickup; healing potions +50%' },
+  tomblore: { name: 'Tomb-lore', ranks: 1, desc: '+2 damage vs the Restless Dead; scrolls known on pickup' },
+  tough: { name: 'Toughness', ranks: 3, desc: '+8 max HP per rank', apply: g => { g.player.maxHp += 8; g.player.hp += 8; } },
+  weapons: { name: 'Weapon training', ranks: 3, desc: '+1 atk per rank', atk: 1 },
 };
 
 /** Slop: crossing a threshold opens a mutation choice. */

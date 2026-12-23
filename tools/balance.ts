@@ -10,19 +10,22 @@ import { makeCreature } from '../src/world';
 
 const N = 400;
 // gear profiles: what a player plausibly has at that level
-const PROFILES = [
+const PROFILES: { name: string; level: number; weapon: string; armor: string; shield: string | null; skills?: string[] }[] = [
   { name: 'L1 dagger+leather', level: 1, weapon: 'dagger', armor: 'leather_armor', shield: null },
   { name: 'L3 sword+leather+shield', level: 3, weapon: 'sword', armor: 'leather_armor', shield: 'shield' },
   { name: 'L5 axe+chain', level: 5, weapon: 'axe', armor: 'chain_armor', shield: null },
+  { name: 'L5 axe+chain +weapons2 +tough1', level: 5, weapon: 'axe', armor: 'chain_armor', shield: null, skills: ['weapons', 'weapons', 'tough'] },   // v6 skills
   { name: 'L7 axe+chain', level: 7, weapon: 'axe', armor: 'chain_armor', shield: null },
-] as const;
+];
 
 const base = { hp: 0, atk: 0, def: 0 };
 function player(g: Game, pr: typeof PROFILES[number]) {   // level up with the game's real gainXp
   const p = g.player;
   p.maxHp = base.hp; p.atk = base.atk; p.def = base.def; g.level = 1; g.xp = 0;
   let need = 0; for (let L = 1; L < pr.level; L++) need += xpOf(L);
-  (g as any).gainXp(need); p.hp = p.maxHp;
+  g.skills = {}; (g as any).gainXp(need); g.choices.length = 0;   // v6: level-up skill offers are not taken here...
+  for (const id of pr.skills ?? []) g.gainSkill(id);              // ...only the profile's own skills
+  p.hp = p.maxHp;
   g.weapon = pr.weapon; g.armor = pr.armor; g.shield = pr.shield; g.inv = [];
 }
 const xpOf = (L: number) => { const s = g.level; g.level = L; const n = g.xpNext; g.level = s; return n; };

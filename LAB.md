@@ -98,4 +98,21 @@ None yet.
     - Clearing every theme reaches level 8.
     - The boss at L7 without potions: 38% win, 86% HP lost.
   - Sim and build pass. The world hash is unchanged.
-- **Next:** Phase 5, unidentified items, skills and light crafting (see `PLAN-QUD-LAYER.md`).
+- **v0.7 (Phase 5: unknown items, skills, crafting):**
+  - Built from `CONTRACT-v6.md`.
+  - **Potions:** 6 new kinds (haste, slop, purity, confusion, poison, might). Their colours are shuffled per seed; red and green stay known.
+  - **Scrolls:** 4 new kinds (teleport, identify, fire, lore) with nonsense labels.
+  - **Identifying:** a kind is identified by using it, by a scroll, or by Herbalism or Tomb-lore. Every name goes through `itemName`.
+  - **Skills:** a pick of 1 from 3 at each level-up, from 8 skills (Cleave, Dodge, Lockpick, Swim, Herbalism, Tomb-lore, Toughness, Weapon training). They stack on top of the v0.6.1 stat gains.
+  - **Crafting (`x`):** `g` on sludge gives a slop jar, and cultists drop jars 30% of the time. Recipes: Mutagen (instant mutation pick), Salve, Slop lantern.
+  - **Save:** save v6.
+  - **Checks:** the sim passes all 10 checks. The world hash is unchanged. The L5 balance lines without skills are identical to v0.6.1.
+  - **Coordinator fixes:**
+    - Raised the loot weight for red potions from 5 to 7 and for gold from 6 to 8. The 10 new LOOT entries had cut red potions per level from 1.3 to 0.9 and gold by about a third.
+    - Shops now stock haste, purity, teleport and identify, which appear once identified.
+    - Shortened the crafting title, which overflowed its panel.
+  - **Browser:** an ochre potion identified as haste, then ration + green potion made a salve.
+  - **Gaps:**
+    - Mutagen uses the first potion in the pack.
+    - Merchants won't touch unknown items.
+- **Next:** all 5 Qud-layer phases are done. Candidates are a hand play-through for feel, multiple continents, and more tombs so there are 4–8 rulers per world.

@@ -982,6 +982,57 @@
    "sheet": "dawn_items_amulet",
    "x": 4,
    "y": 0
+  },
+  "pot_amber": {
+   "sheet": "dawn_items_potion",
+   "x": 3,
+   "y": 0
+  },
+  "pot_cobalt": {
+   "sheet": "dawn_items_potion",
+   "x": 7,
+   "y": 0
+  },
+  "pot_sky": {
+   "sheet": "dawn_items_potion",
+   "x": 6,
+   "y": 0
+  },
+  "pot_black": {
+   "sheet": "dawn_items_potion",
+   "x": 2,
+   "y": 2
+  },
+  "pot_ochre": {
+   "sheet": "dawn_items_potion",
+   "x": 4,
+   "y": 2
+  },
+  "pot_pearl": {
+   "sheet": "dawn_items_potion",
+   "x": 7,
+   "y": 2
+  },
+  "slop_jar": {
+   "sheet": "dawn_items_potion",
+   "x": 5,
+   "y": 0
+  },
+  "mutagen": {
+   "sheet": "dawn_items_potion",
+   "x": 5,
+   "y": 1
+  },
+  "salve": {
+   "sheet": "dawn_items_potion",
+   "x": 3,
+   "y": 1
+  },
+  "slop_lantern": {
+   "sheet": "dawn_items_light",
+   "x": 3,
+   "y": 0,
+   "tint": "#a0ff80"
   }
  }
 }

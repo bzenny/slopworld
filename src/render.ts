@@ -1,5 +1,5 @@
 // Canvas 2D renderer: sprite atlas from /assets/sprites.json with per-ID glyph fallback.
-import { CREATURES, EFFECTS, FX, ITEMS, MUTATIONS, TILES } from './defs';
+import { CREATURES, EFFECTS, FX, ITEMS, MUTATIONS, RECIPES, SKILLS, TILES } from './defs';
 import { Game } from './game';
 import { factLine, rulerFacts } from './lore';
 import { activeQuests, buyList, giverMarker, optionLabel, QUESTS, questProgress, sellList, targetText, who } from './talk';
@@ -57,7 +57,7 @@ export async function loadAtlas(): Promise<number> {
   } catch { return 0; }
 }
 
-export type Overlay = null | 'inv' | 'help' | 'map' | 'rep' | 'journal';
+export type Overlay = null | 'inv' | 'help' | 'map' | 'rep' | 'journal' | 'craft';
 const GOLD = '#ffd060';   // relic names
 
 export class Renderer {
@@ -102,11 +102,11 @@ export class Renderer {
     } else this.glyph(d.glyph, d.fg, d.bg, px, py);
   }
 
-  private thing(id: string, px: number, py: number, under?: string, tint?: string) {
-    if (this.sprite(ITEMS[id]?.sprite ?? id, px, py, tint)) return;
+  private thing(id: string, px: number, py: number, under?: string, tint?: string, look?: { sprite: string; fg: string }) {
+    if (this.sprite(look?.sprite ?? ITEMS[id]?.sprite ?? id, px, py, tint)) return;
     const d = CREATURES[id] ?? ITEMS[id] ?? FX[id];
     const bg = this.useSprites ? null : (under && TILES[under]?.bg) || '#000';
-    this.glyph(d?.glyph ?? '?', tint ?? d?.fg ?? '#f0f', bg, px, py);
+    this.glyph(d?.glyph ?? '?', tint ?? look?.fg ?? d?.fg ?? '#f0f', bg, px, py);
   }
 
   draw(g: Game) {
@@ -136,7 +136,7 @@ export class Renderer {
       if (x < 0 || y < 0 || x >= cols || y >= rows || !m.seen[i]) continue;
       c.globalAlpha = g.visible.has(i) ? 0.85 : 0.35; this.thing(m.decals[k], x * CELL, y * CELL, m.tiles[i]); c.globalAlpha = 1;
     }
-    for (const it of m.items) if (vis(it.x, it.y)) this.thing(it.id, (it.x - cx) * CELL, (it.y - cy) * CELL, m.tiles[it.y * m.w + it.x]);
+    for (const it of m.items) if (vis(it.x, it.y)) this.thing(it.id, (it.x - cx) * CELL, (it.y - cy) * CELL, m.tiles[it.y * m.w + it.x], undefined, g.itemLook(it.id));
     for (const e of m.entities) if (!vis(e.x, e.y) && g.senses(e)) { c.globalAlpha = 0.5; this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL); c.globalAlpha = 1; }
     for (const e of m.entities) if (vis(e.x, e.y)) {
       this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL, m.tiles[e.y * m.w + e.x]);
@@ -154,6 +154,7 @@ export class Renderer {
     if (this.overlay === 'map') this.minimap(g);
     if (this.overlay === 'rep') this.reputation(g);
     if (this.overlay === 'journal') this.journal(g);
+    if (this.overlay === 'craft') this.crafting(g);
     if (this.hint) { c.fillStyle = 'rgba(0,0,0,0.75)'; c.fillRect(0, 0, viewW, 26); this.text(this.hint, viewW / 2, 6, '#d0ff40', 15, 'center'); }
     if (g.pendingChoice) this.choice(g);
     if (g.dead) this.death(g);
@@ -185,6 +186,7 @@ export class Renderer {
       const d = MUTATIONS[id]; const cd = g.cooldowns[id] ?? 0;
       line(`${d?.kind === 'defect' ? '-' : '+'} ${d?.name ?? id}${d?.ability ? (cd > 0 ? ` (${cd})` : ' [f]') : ''}`, d?.kind === 'defect' ? '#d08080' : d?.tint ?? '#a0d0ff', 12);
     }
+    const sk = g.skillLine(); if (sk) line(sk.slice(0, 34), '#80d0ff', 12);
     y += 6;
     line(g.locationName(), '#c0a0ff');
     line(g.map.theme === 'overworld' ? 'Surface' : `Depth ${g.map.depth}`, '#c0a0ff');
@@ -199,7 +201,7 @@ export class Renderer {
     for (const q of activeQuests(g)) line(`\u25ba ${QUESTS[q.tpl].short(g, q)}`.slice(0, 32), '#ffe080', 12);
     y += 10;
     line('i inv  g get  m map  q journal', '#777', 12);
-    line('> < stairs  ? help', '#777', 12);
+    line('> < stairs  x craft  ? help', '#777', 12);
     line(`t ${this.useSprites ? 'glyphs' : 'sprites'}`, '#777', 12);
   }
 
@@ -235,11 +237,11 @@ export class Renderer {
       const d = ITEMS[s.id];
       const eq = s.id === g.weapon || s.id === g.armor || s.id === g.shield || s.id === g.amulet ? ' (equipped)' : '';
       const verb = { potion: 'quaff', food: 'eat', weapon: 'wield', armor: 'wear', shield: 'wear', amulet: 'wear', scroll: 'read', book: 'read', torch: 'light', gold: '', misc: '' }[d.kind];
-      const py = y + 46 + k * 22, sid = d.sprite ?? s.id;
+      const look = g.itemLook(s.id), py = y + 46 + k * 22, sid = look?.sprite ?? d.sprite ?? s.id;
       if (this.useSprites && atlas.has(sid)) this.ctx.drawImage(atlas.get(sid)![0], x + 44, py - 2, 20, 20);
-      else this.text(d.glyph, x + 54, py, d.fg, 16, 'center');
+      else this.text(d.glyph, x + 54, py, look?.fg ?? d.fg, 16, 'center');
       this.text(`${String.fromCharCode(97 + k)})`, x + 20, py, '#ddd', 15);
-      this.text(`${d.name}${s.qty > 1 ? ' x' + s.qty : ''}${eq}`, x + 72, py, d.relic !== undefined ? GOLD : '#ddd', 15);
+      this.text(`${g.itemName(s.id)}${s.qty > 1 ? ' x' + s.qty : ''}${eq}`, x + 72, py, d.relic !== undefined ? GOLD : '#ddd', 15);
       this.text(verb, x + 440, py, '#777', 13, 'right');
     });
   }
@@ -258,6 +260,9 @@ export class Renderer {
       'Trade: talk to a merchant. Tab = Buy/Sell, letter = 1 item, Esc back.',
       'Reputation: v   (factions you have met, by tier)',
       'Journal: q   (Tab: Lore / Quests). Up to 3 jobs at once; green ? = done.',
+      'Craft: x   (letter = make a recipe; g on sludge bottles a slop jar)',
+      'Skills: each level from 2 offers 1 of 3 skills (a/b/c).',
+      'Unknown potions and scrolls are learned by use or identify.',
       '',
       'SLOP: sludge, slimes and cave mushrooms fill your slop meter.',
       'Every 20% you mutate: pick one of three (a/b/c). From 40%',
@@ -286,6 +291,19 @@ export class Renderer {
       this.text(`Pay ${ch.cost} gold (you have ${g.gold}) to purge slop`, x + 230, y + 48, '#ddd', 14, 'center');
       this.text('and lose your most recent mutation?', x + 230, y + 70, '#ddd', 14, 'center');
       this.text('y = pay      n = refuse', x + 230, y + 108, '#8fdc5a', 15, 'center');
+      return;
+    }
+    if (ch.kind === 'skill' || ch.kind === 'identify') {
+      const sk = ch.kind === 'skill';
+      const [x, y] = this.panel(560, 70 + ch.options.length * (sk ? 40 : 24), sk ? `Level ${ch.level}: learn a skill (choose a/b/c)` : 'Identify which? (letter)');
+      ch.options.forEach((id, k) => {
+        const py = y + 46 + k * (sk ? 40 : 24), d = SKILLS[id];
+        this.text(`${String.fromCharCode(97 + k)})`, x + 20, py, '#ddd', 15);
+        if (!sk) { this.text(g.itemName(id), x + 60, py, '#ddd', 15); return; }
+        const r = g.skill(id);
+        this.text(`${d.name}${d.ranks > 1 ? `  (rank ${r + 1}/${d.ranks})` : ''}`, x + 60, py, '#80d0ff', 15);
+        this.text(d.desc, x + 60, py + 18, '#999', 13);
+      });
       return;
     }
     const rows = ch.options.map(o => o.ids.map(id => MUTATIONS[id]));
@@ -318,8 +336,8 @@ export class Renderer {
     }
     if (!e) return;
     const buying = ch.mode === 'buy';
-    const rows = buying ? buyList(g, e).map(r => ({ name: ITEMS[r.id].name, price: r.price, ok: g.gold >= r.price, note: '' }))
-      : sellList(g, e).map(r => ({ name: `${ITEMS[r.id].name}${r.qty > 1 ? ' x' + r.qty : ''}`, price: r.price, ok: !r.equipped, note: r.equipped ? ' (equipped)' : '' }));
+    const rows = buying ? buyList(g, e).map(r => ({ name: g.itemName(r.id), price: r.price, ok: g.gold >= r.price, note: '', mystery: false }))
+      : sellList(g, e).map(r => ({ name: `${g.itemName(r.id)}${r.qty > 1 ? ' x' + r.qty : ''}`, price: r.price, ok: !r.equipped && !r.mystery, note: r.equipped ? ' (equipped)' : '', mystery: r.mystery }));
     const [x, y] = this.panel(520, 120 + Math.max(1, rows.length) * 22, `${head}`);
     this.text(`Gold: ${g.gold}`, x + 20, y + 40, '#ffd700', 15);
     this.text(buying ? '[BUY]  sell' : ' buy  [SELL]', x + 500, y + 40, '#8fdc5a', 15, 'right');
@@ -327,9 +345,19 @@ export class Renderer {
     rows.forEach((r, k) => {
       const col = r.ok ? '#ddd' : '#666', py = y + 70 + k * 22;
       this.text(`${String.fromCharCode(97 + k)}) ${r.name}${r.note}`, x + 20, py, col, 15);
-      this.text(`${r.price} g`, x + 500, py, r.ok ? '#ffd700' : '#666', 15, 'right');
+      if (!r.mystery) this.text(`${r.price} g`, x + 500, py, r.ok ? '#ffd700' : '#666', 15, 'right');
     });
     this.text('letter = 1 item   Tab = buy/sell   Esc = back', x + 260, y + 90 + Math.max(1, rows.length) * 22, '#777', 13, 'center');
+  }
+
+  private crafting(g: Game) {
+    const [x, y] = this.panel(560, 80 + RECIPES.length * 40, 'Crafting  (letter = make, 1 turn; Esc)');
+    RECIPES.forEach((r, k) => {
+      const ok = !!g.recipeSlots(k), py = y + 46 + k * 40;
+      const needs = r.needs.map(n => n.startsWith('kind:') ? `any ${n.slice(5)}` : g.itemName(n)).join(' + ');
+      this.text(`${ok ? String.fromCharCode(97 + k) + ')' : '  '} ${r.name}`, x + 20, py, ok ? '#c0ff80' : '#666', 15);
+      this.text(`${needs}  ->  ${g.itemName(r.makes)}`, x + 50, py + 18, ok ? '#999' : '#555', 13);
+    });
   }
 
   private reputation(g: Game) {
