@@ -20,7 +20,10 @@ try { game = saved && savedSeed === seed ? Game.fromSave(saved) : new Game(seed)
 catch { localStorage.removeItem(SAVE_KEY); game = new Game(seed); }
 const save = () => { if (game.dead) localStorage.removeItem(SAVE_KEY); else localStorage.setItem(SAVE_KEY, game.toSave()); };
 addEventListener('beforeunload', save);
-(window as any).game = game; // handy for play-testing in the console
+(window as any).game = game; (window as any).renderer = r; // handy for play-testing and screenshots in the console
+if (import.meta.env.DEV) {   // dev only: shot('name') saves the current screen to media/shots/name.png (see vite.config.ts)
+  (window as any).shot = async (name: string) => { r.draw(game); const res = await fetch(`/__shot?name=${encodeURIComponent(name)}`, { method: 'POST', body: canvas.toDataURL('image/png') }); return res.ok ? `saved media/shots/${name}.png` : 'failed'; };
+}
 
 const MOVES: Record<string, [number, number]> = {
   ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],

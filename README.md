@@ -1,6 +1,23 @@
 # SlopWorld
 
+![SlopWorld](media/social-1280x640.png)
+
 A procedural top-down roguelike for the browser. It aims to be as deep as Caves of Qud while staying as simple to pick up as a top-down roguelite.
+
+## ▶ Play now: **[bzenny.github.io/slopworld](https://bzenny.github.io/slopworld/)**
+
+It runs in any desktop browser with a keyboard, and there's nothing to install. The game saves itself, so reloading the page continues your run. To get a different world, add `?seed=` and any number to the address.
+
+**Playtesting?** Please [open an issue](https://github.com/bzenny/slopworld/issues/new?template=playtest.md) for bugs, confusing moments, fights that felt unfair, and whether Slop and hunger feel right. Include your seed, which is shown in the top right.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![The capital](media/shots/01-capital.png) | ![Out in the wilds](media/shots/02-wilds.png) |
+| ![World map](media/shots/03-world-map.png) | ![Talking to the townsfolk](media/shots/04-talk.png) |
+| ![Sewer fight](media/shots/05-sewer-fight.png) | ![Choosing a mutation](media/shots/06-mutation.png) |
+| ![Inventory](media/shots/07-inventory.png) | ![The Great Cave](media/shots/09-boss.png) |
 
 ## The world
 
@@ -33,7 +50,11 @@ npm run dev        # http://127.0.0.1:5317/?seed=42
 | `npm run check` | type-check |
 | `npm run sim` | headless test suite (deterministic world generation, every game system, save migrations, bot run) |
 | `npm run balance` | duel matrix plus dungeon economy and progression report |
-| `npm run build` | static build into `dist/` |
+| `npm run build` | static build into `dist/`; every push to `main` deploys it to GitHub Pages |
+
+**Screenshots and promo art:**
+1. With the dev server running, open the console and run `shot('name')`. In dev it saves the current screen to `media/shots/name.png`.
+2. Run `python3 tools/promo.py` to rebuild the cover and banner from those shots.
 
 **In-browser autoplayer** for play-testing. Run this in the dev console:
 
