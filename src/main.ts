@@ -38,9 +38,12 @@ addEventListener('keydown', ev => {
     if (key === 'Enter') localStorage.removeItem(SAVE_KEY), location.search = `?seed=${Math.floor(Math.random() * 1e9) + 1}`;
     return;
   }
-  if (game.pendingChoice) {   // mutation / cleanse overlay: game time paused until resolved
+  if (game.pendingChoice) {   // mutation / cleanse / talk / trade overlay: game time paused until resolved
     const ch = game.pendingChoice;
-    if (ch.kind === 'mutation' && /^[a-c]$/.test(key)) game.act({ t: 'choose', index: key.charCodeAt(0) - 97 });
+    const letter = /^[a-z]$/.test(key) ? key.charCodeAt(0) - 97 : -1;
+    if (ch.kind === 'mutation' && /^[a-c]$/.test(key)) game.act({ t: 'choose', index: letter });
+    else if (ch.kind === 'talk') { if (letter >= 0) game.act({ t: 'choose', index: letter }); else if (key === 'Escape') game.act({ t: 'choose', index: ch.options.length - 1 }); }   // Esc = Bye
+    else if (ch.kind === 'trade') { if (letter >= 0) game.act({ t: 'choose', index: letter }); else if (key === 'Tab') game.act({ t: 'choose', index: -2 }); else if (key === 'Escape') game.act({ t: 'choose', index: -1 }); }
     else if (ch.kind !== 'mutation' && (key === 'y' || key === 'n' || key === 'Escape')) game.act({ t: 'choose', index: key === 'y' ? 0 : 1 });
     ev.preventDefault(); r.draw(game); return;
   }
@@ -53,7 +56,8 @@ addEventListener('keydown', ev => {
     ev.preventDefault(); r.draw(game); return;
   }
   if (r.overlay) {
-    if (r.overlay === 'inv' && /^[a-z]$/.test(key)) { game.act({ t: 'use', index: key.charCodeAt(0) - 97 }); r.overlay = null; }
+    if (r.overlay === 'journal' && key === 'Tab') r.journalTab = r.journalTab === 'lore' ? 'quests' : 'lore';
+    else if (r.overlay === 'inv' && /^[a-z]$/.test(key)) { game.act({ t: 'use', index: key.charCodeAt(0) - 97 }); r.overlay = null; }
     else if (key === 'Escape' || key === r.overlay[0] || key === '?' || key === 'i' || key === 'm' || key === 'v' || key === 'q') r.overlay = null;
     ev.preventDefault(); r.draw(game); return;
   }
@@ -72,9 +76,9 @@ addEventListener('keydown', ev => {
     else if ((game.cooldowns[m.id] ?? 0) > 0) game.log(`${m.name} needs ${game.cooldowns[m.id]} more turns.`, '#808080');
     else { aiming = 'fire'; r.hint = `${m.name}: which direction? (Esc cancels)`; }
   }
-  else if (key === 'c') { aiming = 'chat'; r.hint = 'Chat: which direction? (Esc cancels)'; }
+  else if (key === 'c') { aiming = 'chat'; r.hint = 'Talk: which direction? (Esc cancels)'; }
   else if (key === 'v') r.overlay = 'rep';
-  else if (key === 'q') r.overlay = 'journal';   // q: journal (lore now, quests in Phase 4); j stays vi-down
+  else if (key === 'q') r.overlay = 'journal';   // q: journal (Tab: lore / quests); j stays vi-down
   else if (key === 'i') r.overlay = 'inv';
   else if (key === 'm') r.overlay = 'map';
   else if (key === '?') r.overlay = 'help';

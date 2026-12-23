@@ -8,8 +8,13 @@ import { generateLevel, MAX_DEPTH } from '../src/dungeon';
 import { Choice, Game } from '../src/game';
 import { bfs, DIRS8 } from '../src/rng';
 import { generateWorld } from '../src/world';
+import { buyList, buyPrice, DISLIKED_LINES, giverCity, giverMarker, QUESTS, questOffer, sellList, stockList, SHOP_TIERS, buy as shopBuy } from '../src/talk';
 
 let failures = 0;
+// v5 talk helpers
+const talkOpts = (g: Game): string[] => { const c = g.pendingChoice; return c?.kind === 'talk' ? c.options : []; };
+const say = (g: Game, id: string): boolean => { const k = talkOpts(g).indexOf(id); if (k < 0) return false; g.act({ t: 'choose', index: k }); return true; };
+const closeAll = (g: Game) => { for (let i = 0; i < 20 && g.pendingChoice; i++) { const c = g.pendingChoice; g.act({ t: 'choose', index: c.kind === 'talk' ? c.options.length - 1 : c.kind === 'trade' ? -1 : c.kind === 'mutation' ? 0 : 1 }); } };
 const check = (ok: boolean, msg: string) => { if (!ok) { failures++; console.log('  FAIL', msg); } };
 
 for (const seed of [1, 42, 12345]) {
@@ -68,6 +73,8 @@ for (const seed of [1, 42, 12345]) {
   const nearestTarget = (): [number, number] | null => {
     const m = g.map, p = g.player;
     if (m.theme === 'overworld') {
+      const giver = !g.quests.length && m.entities.find(e => e.giver && Math.hypot(e.x - p.x, e.y - p.y) < 40);
+      if (giver) return [giver.x, giver.y];   // v5: take a job first (bumping the giver opens the talk menu)
       let best: [number, number] | null = null, bd = 1e9;
       for (const e of g.continent.entrances) {
         if (mapsVisited.has(`${e.id}:1`)) continue;
@@ -77,10 +84,15 @@ for (const seed of [1, 42, 12345]) {
     }
     return m.down ?? null;
   };
-  let picks = 0, spits = 0;
+  let picks = 0, spits = 0, accepted = 0;
   for (let i = 0; i < 2000; i++) {
     if (g.dead) { deaths++; games++; g = new Game(777 + games); path = []; continue; }
-    if (g.pendingChoice) { const ch = g.pendingChoice; g.act({ t: 'choose', index: ch.kind === 'mutation' ? Math.floor(Math.random() * ch.options.length) : 1 }); picks++; continue; }
+    if (g.pendingChoice) {
+      const ch = g.pendingChoice;
+      if (ch.kind === 'talk') { const k = ch.options.indexOf('work'); if (k >= 0) accepted++; g.act({ t: 'choose', index: k >= 0 ? k : ch.options.length - 1 }); continue; }
+      if (ch.kind === 'trade') { g.act({ t: 'choose', index: -1 }); continue; }
+      g.act({ t: 'choose', index: ch.kind === 'mutation' ? Math.floor(Math.random() * ch.options.length) : 1 }); if (ch.kind === 'mutation') picks++; continue;
+    }
     if (i % 50 === 49) g.addSlop(4);   // keep the mutation path exercised
     const p = g.player, m = g.map;
     mapsVisited.add(m.id); maxDepth = Math.max(maxDepth, m.depth);
@@ -119,6 +131,8 @@ for (const seed of [1, 42, 12345]) {
   console.log(`bot: 2000 steps in ${Date.now() - t0}ms, games ${games}, deaths ${deaths}, maps visited ${mapsVisited.size}, max depth ${maxDepth}, level ${g.level}, gold ${g.gold}, kills ${g.kills}, mutation picks ${picks}, spits ${spits}, slop ${g.player.slop}, mutations [${g.player.mutations}]`);
   check(picks > 0, 'bot made mutation picks');
   check(mapsVisited.size >= 3, 'bot visited several maps');
+  console.log(`P4-10 bot: quests accepted ${accepted}, quests [${g.quests.map(q => `${q.tpl}:${q.status}`)}]`);
+  check(accepted > 0, 'P4-10 bot accepted a quest from a giver');
   console.log(`P3-10 bot lore: ${g.lore.size}/${g.loreTotal()} facts known [${[...g.lore]}]`);
   console.log(`P2-9 bot final rep: ${Object.keys(g.rep).map(f => `${g.factionName(f)} ${g.effRep(f)}${g.effRep(f) !== g.baseRep(f) ? `(${g.baseRep(f)})` : ''} ${g.tier(f).name}`).join(', ')}; met [${[...g.met]}]`);
   if (!g.dead) {
@@ -218,7 +232,8 @@ const openSpot = (g: Game): void => {   // move the player to a 3x3 patch of pla
   const priest = c.map.entities.find(e => e.kind === 'priest')!;
   const spot = DIRS8.find(([dx, dy]) => walkable(c.tileAt(priest.x + dx, priest.y + dy)) && !c.entityAt(priest.x + dx, priest.y + dy))!;
   c.player.x = priest.x + spot[0]; c.player.y = priest.y + spot[1];
-  c.act({ t: 'move', dx: -spot[0], dy: -spot[1] });
+  c.act({ t: 'move', dx: -spot[0], dy: -spot[1] });   // v5: bumping the priest opens the talk menu
+  say(c, 'cleanse');
   const ch = c.pendingChoice as Choice | null;
   check(ch?.kind === 'cleanse' && ch.cost === 450, 'priest offers cleanse for 10x slop');
   c.act({ t: 'choose', index: 0 });
@@ -229,7 +244,7 @@ const openSpot = (g: Game): void => {   // move the player to a 3x3 patch of pla
   h.addEffect(h.player, 'glowing', 33); h.addSlop(5); h.computeFov();
   const blob = h.toSave(), h2 = Game.fromSave(blob);
   check(JSON.stringify(h2.player) === JSON.stringify(h.player) && h2.map.tiles.join() === h.map.tiles.join() && h2.map.seen.join() === h.map.seen.join() && h2.cooldowns.acid_spit === h.cooldowns.acid_spit, 'save v2 round-trip (effects, mutations, slop, tiles, seen)');
-  check(JSON.parse(blob).v === 4, 'save is v4');
+  check(JSON.parse(blob).v === 5, 'save is v5');
   const fresh = new Game(1).toSave();
   console.log(`save v2: fresh overworld ${(fresh.length / 1024).toFixed(1)} KB, mutated game ${(blob.length / 1024).toFixed(1)} KB`);
   check(fresh.length < 120 * 1024, 'overworld save < 120 KB');
@@ -322,13 +337,13 @@ const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math
   const ow = r.continent.overworld, seenEnts = () => r.continent.entrances.filter(e => ow.seen[e.y * ow.w + e.x]).length;
   const pots0 = r.inv.find(x => x.id === 'potion_red')!.qty, rep0 = r.baseRep(npc.faction!), seen0 = seenEnts();
   r.act({ t: 'chat', dx: npc.x - r.player.x, dy: npc.y - r.player.y });
-  const opened = r.pendingChoice?.kind === 'ritual';
-  r.act({ t: 'choose', index: 0 });
+  const opened = talkOpts(r).includes('share');   // v5: Share a potion is a talk option
+  say(r, 'share');
   const pots1 = r.inv.find(x => x.id === 'potion_red')?.qty ?? 0;
   const whisper = r.messages.find(m => m.text.startsWith('They whisper'))?.text;
   adjacentTo(r, npc);
   r.act({ t: 'chat', dx: npc.x - r.player.x, dy: npc.y - r.player.y });
-  const again = r.pendingChoice?.kind === 'ritual' || r.ritual(npc);
+  const again = talkOpts(r).includes('share') || r.ritual(npc); closeAll(r);
   console.log(`P2-6 ritual: choice ${opened}, red potions ${pots0} -> ${pots1}, ${npc.faction} ${rep0} -> ${r.baseRep(npc.faction!)}, entrances seen ${seen0} -> ${seenEnts()}, "${whisper}", second time ${again ? 'allowed' : 'refused'}`);
   check(opened && pots1 === pots0 - 1 && r.baseRep(npc.faction!) === rep0 + 15 && npc.ritual === true && seenEnts() > seen0 && !!whisper && !again, 'P2-6 ritual: potion used, +15, entrance revealed, refused twice');
   const cr = new Game(27); openSpot(cr); const cu2 = spawnNear(cr, 'cultist'); cr.addSlop(20); while (cr.pendingChoice) cr.act({ t: 'choose', index: 0 });
@@ -432,9 +447,9 @@ const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math
   console.log(`P3-5 rumour directions ${dirOk}/${dirN}: ${sample}`);
   check(dirOk === dirN, 'P3-5 rumour compass direction matches speaker -> tomb');
   const chatG = new Game(42); const tf = chatG.map.entities.find(e => e.kind === 'townsfolk')!; adjacentTo(chatG, tf);
-  let heard = 0; for (let i = 0; i < 20; i++) { const n0 = chatG.messages.length; chatG.act({ t: 'chat', dx: tf.x - chatG.player.x, dy: tf.y - chatG.player.y }); while (chatG.pendingChoice) chatG.act({ t: 'choose', index: 1 }); if (chatG.messages.slice(n0).some(m => m.text.includes('Tomb of'))) heard++; adjacentTo(chatG, tf); }
-  console.log(`P3-5b chat: ${heard}/20 chats were rumours, lore ${chatG.lore.size}`);
-  check(heard > 3 && heard < 17, 'P3-5b ~50% of townsfolk chats are rumours');
+  let heard = 0; for (let i = 0; i < 20; i++) { const n0 = chatG.messages.length; chatG.act({ t: 'chat', dx: tf.x - chatG.player.x, dy: tf.y - chatG.player.y }); say(chatG, 'rumour'); closeAll(chatG); if (chatG.messages.slice(n0).some(m => m.text.includes('Tomb of'))) heard++; adjacentTo(chatG, tf); }
+  console.log(`P3-5b chat: ${heard}/20 Rumour options gave rumours, lore ${chatG.lore.size}`);
+  check(heard === 20 && chatG.lore.size > 0, 'P3-5b the Rumour talk option gives a relic rumour (v5: an option, not a coin flip)');
 
   // 6. relic powers
   let battle: { seed: number; rid: number } | null = null, pactD: { seed: number; rid: number } | null = null;
@@ -496,7 +511,7 @@ const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math
   sg.read(bookLore(sg.hist, sg.continent.cities, sr.id, 0)); sg.lore.add(`r${sr.id}:relic`);
   const slot = (['weapon', 'armor', 'shield', 'amulet'] as const).find(k => sg[k] === sr.relic)!;
   const sblob = sg.toSave(), sg2 = Game.fromSave(sblob);
-  const v4ok = JSON.parse(sblob).v === 4 && [...sg2.lore].join() === [...sg.lore].join() && sg2[slot] === sr.relic && sg2.atk === sg.atk && sg2.def === sg.def;
+  const v4ok = JSON.parse(sblob).v === 5 && [...sg2.lore].join() === [...sg.lore].join() && sg2[slot] === sr.relic && sg2.atk === sg.atk && sg2.def === sg.def;
   const v3 = JSON.parse(sblob); v3.v = 3; delete v3.lore; delete v3.amulet; if (slot === 'amulet') v3.inv = v3.inv.filter((s: { id: string }) => s.id !== sr.relic);
   for (const sm of v3.maps) for (const it of sm.items) if (ITEMS[it.id]?.kind === 'book') it.id = 'scroll';   // v3 worlds had no books
   const sg3 = Game.fromSave(JSON.stringify(v3));
@@ -504,6 +519,192 @@ const near = (a: Entity, b: Entity, r = 8) => Math.max(Math.abs(a.x - b.x), Math
   console.log(`P3-9 save v4: lore ${sg2.lore.size}, ${slot} ${ITEMS[sg2[slot]!].name} -> ${v4ok ? 'ok' : 'BAD'}; v3 -> v4: lore [] ${v3ok ? 'ok' : 'BAD'} (tomb renamed on load); v1 -> v4 covered above`);
   check(v4ok, 'P3-9 save v4 round trip keeps lore + equipped relic');
   check(v3ok, 'P3-9 v3 -> v4 migration');
+}
+
+// ---- Phase 4: talk, shops, quests, followers (CONTRACT-v5 §7) ----
+{
+  const talkTo = (g: Game, e: Entity): string[] => { closeAll(g); adjacentTo(g, e); g.act({ t: 'chat', dx: e.x - g.player.x, dy: e.y - g.player.y }); return talkOpts(g); };
+  const givers = (g: Game) => g.continent.overworld.entities.filter(e => e.giver);
+  const findOffer = (tpl: string): { g: Game; e: Entity; seed: number } => {
+    for (let seed = 40; seed < 120; seed++) {
+      const g = new Game(seed);
+      for (const e of givers(g)) if (questOffer(g, giverCity(e))?.tpl === tpl) return { g, e, seed };
+    }
+    throw new Error(`no ${tpl} offer found`);
+  };
+  const accept = (g: Game, e: Entity) => { talkTo(g, e); say(g, 'work'); return g.quests[g.quests.length - 1]; };
+  const calm = (g: Game) => { g.map.entities = g.map.entities.filter(e => !g.isHostile(e)); g.player.hp = g.player.maxHp = 999; };
+  const cheb = (a: Entity, b: Entity) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+  /** stand on (x, y) with the follower 2-3 tiles away, then wait for them to catch up. */
+  const catchUp = (g: Game, f: Entity, x: number, y: number): number => {
+    g.player.x = x; g.player.y = y;
+    const m = g.map, spot = [] as [number, number][];
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const d = Math.max(Math.abs(dx), Math.abs(dy)); if (d >= 2 && walkable(g.tileAt(x + dx, y + dy)) && !g.entityAt(x + dx, y + dy)) spot.push([x + dx, y + dy]); }
+    if (spot.length) { f.x = spot[0][0]; f.y = spot[0][1]; }
+    const d0 = cheb(f, g.player);
+    for (let i = 0; i < 6 && cheb(f, g.player) > 1; i++) g.act({ t: 'wait' });
+    return d0;
+  };
+
+  // 1. dialogue gating
+  {
+    const g = new Game(42); g.player.slop = 10;
+    const mer = g.map.entities.find(e => e.kind === 'merchant')!, pri = g.map.entities.find(e => e.kind === 'priest')!, giv = givers(g)[0];
+    const om = talkTo(g, mer), op = talkTo(g, pri), og = talkTo(g, giv); closeAll(g);
+    adjacentTo(g, mer); const t0 = g.turn; g.act({ t: 'move', dx: mer.x - g.player.x, dy: mer.y - g.player.y });
+    const bumpTalk = g.pendingChoice?.kind === 'talk' && g.turn === t0; closeAll(g);
+    const f = mer.faction!;
+    g.rep[f] = -20; const od = talkTo(g, mer), line = (g.pendingChoice as { line?: string } | null)?.line ?? ''; closeAll(g);
+    g.rep[f] = -60; const hostile = g.isHostile(mer), oh = talkTo(g, mer); closeAll(g);
+    console.log(`P4-1 dialogue: merchant [${om}] priest [${op}] giver [${og}]; bump merchant -> talk ${bumpTalk}; Disliked [${od}] ${line}; Hated hostile ${hostile}, menu [${oh}]`);
+    check(om.includes('trade') && op.includes('cleanse') && og.includes('work') && om[om.length - 1] === 'bye' && bumpTalk, 'P4-1 default rep: Trade / Cleanse / Work offered; bump opens talk for free');
+    check(od.join() === 'bye' && DISLIKED_LINES.includes(line) && hostile && !oh.length, 'P4-1 Disliked: only Bye; Hated: hostile, no talk');
+    const cg = new Game(23); openSpot(cg); const cu = spawnNear(cg, 'cultist'); cg.rep.cult = 30;
+    const c0 = cg.player.slop!, cr0 = cg.baseRep('cult'), oc = talkTo(cg, cu); say(cg, 'rite'); closeAll(cg);
+    const again = talkTo(cg, cu); closeAll(cg);
+    console.log(`P4-1b cultist at Favored: [${oc}], slop ${c0} -> ${cg.player.slop}, cult ${cr0} -> ${cg.baseRep('cult')}, second time [${again}]`);
+    check(oc.includes('rite') && cg.player.slop === c0 + 10 && cg.baseRep('cult') === cr0 + 5 && !again.includes('rite'), 'P4-1b Join the rite: +10 slop, +5 cult, once per cultist');
+  }
+  // 2. shop prices
+  {
+    const g = new Game(42); g.gold = 1000;
+    const mer = g.map.entities.find(e => e.kind === 'merchant')!, f = mer.faction!;
+    const id = buyList(g, mer)[0].id, base = ITEMS[id].price!;
+    const at = (rep: number) => { g.rep[f] = rep; return buyPrice(g, mer, id); };
+    const [pn, pf, pr] = [at(10), at(30), at(80)];
+    g.rep[f] = 10; talkTo(g, mer); say(g, 'trade');
+    const gold0 = g.gold, n0 = g.inv.find(s => s.id === id)?.qty ?? 0;
+    g.act({ t: 'choose', index: 0 });
+    const bought = gold0 - g.gold === pn && (g.inv.find(s => s.id === id)?.qty ?? 0) === n0 + 1;
+    g.act({ t: 'choose', index: -2 });
+    const sl = sellList(g, mer), red = sl.findIndex(r => r.id === 'potion_red'), dag = sl.findIndex(r => r.id === 'dagger');
+    const g1 = g.gold; g.act({ t: 'choose', index: red }); const sold = g.gold - g1;
+    const g2 = g.gold; g.act({ t: 'choose', index: sellList(g, mer).findIndex(r => r.id === 'dagger') }); const eqKept = g.gold === g2 && g.inv.some(s => s.id === 'dagger');
+    closeAll(g);
+    g.rep[f] = 30; const sellFav = sellList(g, mer).find(r => r.id === 'potion_red')?.price;
+    g.rep[f] = -20; const disl = talkTo(g, mer); const refused = !shopBuy(g, mer, 0); closeAll(g);
+    console.log(`P4-2 shop: ${id} base ${base} -> Neutral ${pn}, Favored ${pf}, Revered ${pr}; bought ok ${bought}; sold red potion +${sold} (Favored ${sellFav}); dagger (equipped, row ${dag}) kept ${eqKept}; Disliked menu [${disl}] trade refused ${refused}`);
+    check(pn === base && pf === Math.round(base * SHOP_TIERS.Favored.buy) && pr === Math.round(base * SHOP_TIERS.Revered.buy) && pr! < pf! && pf! < pn!, 'P4-2 buy price x1 / x0.85 / x0.7 by tier');
+    check(bought && sold === Math.floor(30 * 0.4) && sellFav === Math.floor(30 * 0.5) && dag >= 0 && eqKept && !disl.includes('trade') && refused, 'P4-2 buy/sell gold, equipped unsellable, Disliked no trade');
+  }
+  // 3. stock
+  {
+    const a = new Game(42), b = new Game(42);
+    const ma = a.map.entities.filter(e => e.kind === 'merchant'), mb = b.map.entities.filter(e => e.kind === 'merchant');
+    const same = ma.every((m, k) => stockList(a, m).join() === stockList(b, mb[k]).join());
+    const sizes = ma.map(m => stockList(a, m).length), capM = ma.filter(m => a.continent.cities[+m.faction!.slice(5)].capital);
+    const capOk = capM.every(m => stockList(a, m).some(id => ['chain_armor', 'sword', 'axe'].includes(id)));
+    const m = ma[0]; a.gold = 1000; const first = buyList(a, m)[0];
+    shopBuy(a, m, 0); const gone = !buyList(a, m).some(r => r.k === first.k);
+    a.turn += 499; const still = !buyList(a, m).some(r => r.k === first.k); a.turn += 1; const back = buyList(a, m).some(r => r.k === first.k);
+    console.log(`P4-3 stock: ${ma.length} merchants, sizes [${sizes}], merchant ${m.uid}: [${stockList(a, m)}]; deterministic ${same}; capital has chain/sword/axe ${capOk}; bought ${first.id}: gone ${gone}, at +499 still gone ${still}, at +500 back ${back}`);
+    check(same && sizes.every(n => n >= 4 && n <= 7) && capOk && capM.length > 0, 'P4-3 stock deterministic, 4-7 items, capital stocks chain/sword/axe');
+    check(gone && still && back, 'P4-3 bought item gone, restocked after 500 turns');
+  }
+  // 4. clear_nest
+  {
+    const { g, e, seed } = findOffer('clear_nest'); calm(g);
+    const q = accept(g, e), town = `town:${q.city}`, ent = g.continent.entrances.find(x => x.id === q.target)!;
+    const seenOk = g.continent.overworld.seen[ent.y * g.continent.overworld.w + ent.x] === 1;
+    openSpot(g); const r0 = spawnNear(g, 'rat'); while (r0.hp > 0) g.attack(g.player, r0);
+    const outside = q.count;
+    g.player.x = ent.x; g.player.y = ent.y; g.act({ t: 'down' }); calm(g);
+    const sewerId = g.map.id;
+    for (let k = 0; k < q.need; k++) { const r = spawnNear(g, k % 2 ? 'slime' : 'rat', 0, 1); while (r.hp > 0) g.attack(g.player, r); }
+    g.act({ t: 'wait' });
+    const told = g.messages.some(m => m.text.startsWith('Quest complete: return to'));
+    g.player.x = g.map.up![0]; g.player.y = g.map.up![1]; g.act({ t: 'up' });
+    const gold0 = g.gold, rep0 = g.baseRep(town), crown0 = g.baseRep('crown');
+    talkTo(g, e); const ti = say(g, 'turnin');
+    const next = questOffer(g, q.city);
+    console.log(`P4-4 clear_nest (seed ${seed}, ${g.continent.cities[q.city].name}): need ${q.need}, kill outside counted ${outside}, ${q.count} in ${sewerId}, told ${told}, entrance seen ${seenOk}; turn in ${ti}: ${q.status}, gold +${g.gold - gold0} (${q.gold}), ${town} ${rep0} -> ${g.baseRep(town)}, crown ${crown0} -> ${g.baseRep('crown')}; next offer ${next?.tpl} #${next?.n}`);
+    check(seenOk && outside === 0 && q.count === q.need && told && sewerId.startsWith(`sewer_${q.city}_`), 'P4-4 clear_nest counts only that city\'s sewer kills');
+    check(ti && q.status === 'done' && g.gold - gold0 === q.gold && q.gold >= 60 && q.gold <= 100 && g.baseRep(town) === rep0 + 15 && g.baseRep('crown') === crown0 + 5 && !!next && next.n === 1, 'P4-4 turn in: gold + rep, next offer is a new quest');
+  }
+  // 5. recover_relic, both endings
+  {
+    const runRelic = (choice: 'handover' | 'keep') => {
+      const { g, e } = findOffer('recover_relic');
+      const q = accept(g, e), relic = g.hist.rulers[q.ruler!].relic, town = `town:${q.city}`;
+      g.inv.push({ id: relic, qty: 1 }); g.act({ t: 'wait' });
+      const gold0 = g.gold, rep0 = g.baseRep(town), opts = talkTo(g, e);
+      say(g, choice);
+      return { q, opts, gold: g.gold - gold0, rep: g.baseRep(town) - rep0, has: g.inv.some(s => s.id === relic), name: ITEMS[relic].name };
+    };
+    const h = runRelic('handover'), k = runRelic('keep');
+    console.log(`P4-5 recover_relic "${QUESTS.recover_relic.goal(findOffer('recover_relic').g, h.q)}": options [${h.opts}]; hand over: ${h.q.status}, relic kept ${h.has}, gold +${h.gold}, town ${h.rep > 0 ? '+' : ''}${h.rep}; keep: ${k.q.status}, relic kept ${k.has}, town ${k.rep}`);
+    check(h.opts.includes('handover') && h.opts.includes('keep') && h.q.status === 'done' && !h.has && h.gold === 200 && h.rep === 20, 'P4-5 hand over: relic removed, +200 gold, town +20');
+    check(k.q.status === 'failed' && k.has && k.rep === -10, 'P4-5 keep: relic stays, quest fails, town -10');
+  }
+  // 6. rescue
+  {
+    const { g, e, seed } = findOffer('rescue');
+    const q = accept(g, e), ent = g.continent.entrances.find(x => x.id === q.target)!, ow = g.map;
+    g.player.x = ent.x; g.player.y = ent.y; g.act({ t: 'down' }); calm(g);
+    const L1 = g.map; g.player.x = L1.down![0]; g.player.y = L1.down![1]; g.act({ t: 'down' }); calm(g);
+    const L2 = g.map, lost = L2.entities.find(x => x.uid === q.lost && x.lost)!;
+    const placed = !!lost && L2.depth === 2;
+    adjacentTo(g, lost); g.act({ t: 'wait' });
+    const follows = !!lost.follower;
+    const d2 = catchUp(g, lost, L2.up![0], L2.up![1]); const adj2 = cheb(lost, g.player);
+    g.act({ t: 'up' }); const up1 = g.map === L1 && L1.entities.includes(lost) && !L2.entities.includes(lost);
+    catchUp(g, lost, L1.up![0], L1.up![1]); g.act({ t: 'up' });
+    const out = g.map === ow && ow.entities.includes(lost);
+    const notYet = QUESTS.rescue.ready(g, q);
+    adjacentTo(g, e); catchUp(g, lost, g.player.x, g.player.y); adjacentTo(g, e); catchUp(g, lost, g.player.x, g.player.y);
+    const gold0 = g.gold, opts = talkTo(g, e); say(g, 'turnin');
+    console.log(`P4-6 rescue (seed ${seed}) "${QUESTS.rescue.goal(g, q)}": placed on ${L2.id} ${placed}, follows ${follows}, caught up ${d2} -> ${adj2}, up the stairs ${up1}, out to the overworld ${out}, ready at the entrance ${notYet}; in the city [${opts}] -> ${q.status}, gold +${g.gold - gold0}, removed ${!ow.entities.includes(lost)}`);
+    check(placed && follows && adj2 <= 1 && up1 && out && !notYet, 'P4-6 lost person on depth 2 follows up the stairs and out');
+    check(opts.includes('turnin') && q.status === 'done' && g.gold - gold0 === 120 && !ow.entities.includes(lost), 'P4-6 turn in inside the city completes the rescue');
+    // second run: the lost person dies
+    const { g: h, e: he } = findOffer('rescue');
+    const hq = accept(h, he), hent = h.continent.entrances.find(x => x.id === hq.target)!, town = `town:${hq.city}`;
+    h.player.x = hent.x; h.player.y = hent.y; h.act({ t: 'down' }); calm(h);
+    h.player.x = h.map.down![0]; h.player.y = h.map.down![1]; h.act({ t: 'down' }); calm(h);
+    const hl = h.map.entities.find(x => x.uid === hq.lost)!; adjacentTo(h, hl); h.act({ t: 'wait' });
+    const rep0 = h.baseRep(town), gob = spawnNear(h, 'goblin', 5, 5); gob.x = hl.x + 1; gob.y = hl.y; if (h.entityAt(gob.x, gob.y) !== gob) { gob.x = hl.x - 1; }
+    for (let i = 0; i < 200 && hl.hp > 0; i++) h.attack(gob, hl);
+    console.log(`P4-6b lost person killed by a goblin: hp ${hl.hp}, quest ${hq.status}, ${town} ${rep0} -> ${h.baseRep(town)}`);
+    check(hl.hp <= 0 && hq.status === 'failed' && h.baseRep(town) === rep0 - 10, 'P4-6b dead lost person fails the quest (town -10)');
+  }
+  // 7 + 8. cure, marker lifecycle, quest limit
+  {
+    const { g, e } = findOffer('cure');
+    const m0 = giverMarker(g, e);
+    const q = accept(g, e); const m1 = giverMarker(g, e);
+    g.inv.push({ id: 'potion_green', qty: 3 }); g.act({ t: 'wait' }); const m2 = giverMarker(g, e);
+    const gold0 = g.gold; talkTo(g, e); say(g, 'turnin'); const m3 = giverMarker(g, e);
+    const greens = g.inv.find(s => s.id === 'potion_green')?.qty ?? 0;
+    console.log(`P4-7 cure: ${q.status}, green potions 3 -> ${greens}, gold +${g.gold - gold0}`);
+    check(q.status === 'done' && greens === 1 && g.gold - gold0 === 50, 'P4-7 cure: 2 green potions removed, 50 gold paid');
+    const lg = new Game(42), gs = givers(lg);
+    for (const x of gs.slice(0, 3)) accept(lg, x);
+    const n3 = lg.quests.filter(x => x.status === 'active').length;
+    const fourth = accept(lg, gs[3]); const n4 = lg.quests.filter(x => x.status === 'active').length;
+    console.log(`P4-8 limits: ${gs.length} givers, active after 3 accepts ${n3}, after a 4th ${n4} ("${lg.messages[lg.messages.length - 1].text}"); markers offer ${m0} -> accepted ${m1} -> ready ${m2} -> turned in ${m3}`);
+    check(n3 === 3 && n4 === 3 && gs.length >= 4 && fourth.city !== giverCity(gs[3]), 'P4-8 a 4th quest cannot be accepted');
+    check(m0 === '!' && m1 === null && m2 === '?' && m3 === '!', 'P4-8 giver marker ! -> none -> ? -> !');
+  }
+  // 9. save v5 + migrations
+  {
+    const { g, e } = findOffer('clear_nest');
+    const q = accept(g, e); q.count = 2;
+    const fol = spawnNear(g, 'townsfolk', 0, 1); Object.assign(fol, { follower: true, name: 'Test', faction: 'town:0' });
+    const mer = g.map.entities.find(x => x.kind === 'merchant')!; g.gold = 500; shopBuy(g, mer, 0);
+    const blob = g.toSave(), g2 = Game.fromSave(blob), mer2 = g2.map.entities.find(x => x.uid === mer.uid)!;
+    const ok = JSON.parse(blob).v === 5 && JSON.stringify(g2.quests) === JSON.stringify(g.quests) && g2.map.entities.some(x => x.uid === fol.uid && x.follower && x.name === 'Test')
+      && JSON.stringify(buyList(g2, mer2)) === JSON.stringify(buyList(g, mer)) && givers(g2).length === givers(g).length;
+    const v4 = JSON.parse(blob); v4.v = 4; delete v4.quests; delete v4.questCounts; delete v4.shopState;
+    for (const sm of v4.maps) for (const x of sm.entities) { delete x.giver; delete x.name; delete x.follower; }
+    const g4 = Game.fromSave(JSON.stringify(v4));
+    const v4ok = g4.quests.length === 0 && givers(g4).length === givers(g).length && givers(g4).every(x => !!x.name);
+    const o = new Game(11), p1 = { ...o.player } as any; delete p1.effects; delete p1.mutations; delete p1.slop;
+    const v1 = JSON.stringify({ v: 1, seed: 11, mapId: o.map.id, player: p1, level: 1, xp: 0, gold: 7, turn: 40, inv: o.inv, weapon: o.weapon, armor: o.armor, shield: null, torchTurns: 0, poison: 0, kills: 0, messages: [], maps: [{ id: o.map.id, tiles: o.map.tiles, seen: Array.from(o.map.seen), entities: o.map.entities.map(x => ({ ...x, faction: undefined, giver: undefined, name: undefined, hostile: !['town', 'crown'].includes(CREATURES[x.kind].faction!) })), items: o.map.items }] });
+    const g1 = Game.fromSave(v1), v1ok = g1.quests.length === 0 && givers(g1).length === givers(o).length && g1.gold === 7;
+    console.log(`P4-9 save v5: ${(blob.length / 1024).toFixed(0)} KB, quest ${q.tpl} ${g2.quests[0]?.count}/${g2.quests[0]?.need}, follower ${g2.map.entities.find(x => x.follower)?.name}, stock ${buyList(g2, mer2).length} items -> ${ok ? 'ok' : 'BAD'}; v4 -> v5 quests [] + ${givers(g4).length} givers ${v4ok ? 'ok' : 'BAD'}; v1 -> v5 ${v1ok ? 'ok' : 'BAD'}`);
+    check(ok, 'P4-9 save v5 round trip: quest progress, follower, shop purchases');
+    check(v4ok && v1ok, 'P4-9 v4 and v1 saves migrate (no quests, givers chosen again)');
+  }
 }
 
 if (failures) throw new Error(`SIM FAILED: ${failures} check(s)`);

@@ -56,4 +56,20 @@ None yet.
     - v0.4 places only 3 tombs, so there are 3 rulers per world rather than 4–8. Adding tombs would change the layout.
     - The journal isn't paged.
     - The bot never reads lore.
-- **Next:** Phase 4, talk & quests (see `PLAN-QUD-LAYER.md`).
+- **v0.6 (Phase 4, talk, shops & quests):**
+  - Built from `CONTRACT-v5.md`, with the logic in `src/talk.ts`.
+  - **Dialogue:** a data-driven lettered menu, opened by `c` or by bumping a merchant, priest or quest-giver. Options are gated by rep: Disliked towns only say Bye, and Hated towns turn hostile. Town factions now go hostile only at Hated.
+  - **Shops:** stock is deterministic and restocks every 500 turns. Rep discounts are 0.85× at Favored and 0.7× at Revered. Tab switches between buy and sell.
+  - **Quests:** one quest-giver per city, marked `!` or `?`. There are 4 templates:
+    - clear the sewer nest
+    - recover a relic (hand it over, or keep it)
+    - rescue a lost person, who follows you across maps
+    - bring 2 green potions as a cure
+  - A Quests tab in the journal, and save v5.
+  - All 10 sim checks pass, and the world hash is unchanged.
+  - Browser: took a quest from Gytha in Oldcastle; the sidebar showed `► Clear nest 0/7` and the entrance was revealed. Bought a sword for 60 gold, and the sell tab marks equipped items.
+  - **Gaps:**
+    - Duplicate shop stock lists as separate rows.
+    - Followers don't fight.
+    - A follower killed by poison counts as the player's kill.
+- **Next:** Phase 5, unidentified items, skills and light crafting (see `PLAN-QUD-LAYER.md`), or a balance and content pass.

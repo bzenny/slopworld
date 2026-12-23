@@ -122,7 +122,7 @@ function registerItems(h: History) {
     const def: ItemDef = kind === 'amulet'
       ? { name: '', glyph: '"', fg: '#ffd060', kind: 'amulet', sprite: 'relic_amulet' }
       : { ...base, name: '', fg: '#ffd060', sprite: kind };
-    ITEMS[r.relic] = { ...def, name: `${r.name}'s ${NOUN[kind]}`, relic: r.id, powers: relicPowers(r) };
-    r.events.forEach((ev, k) => { ITEMS[bookId(h, r.id, k)] = { name: `book: ${eventTitle(h, r, ev)}`, glyph: '+', fg: '#c09050', kind: 'book', sprite: 'book', lore: [r.id, k] }; });
+    ITEMS[r.relic] = { ...def, name: `${r.name}'s ${NOUN[kind]}`, relic: r.id, powers: relicPowers(r), price: undefined };   // relics cannot be traded
+    r.events.forEach((ev, k) => { ITEMS[bookId(h, r.id, k)] = { name: `book: ${eventTitle(h, r, ev)}`, glyph: '+', fg: '#c09050', kind: 'book', sprite: 'book', lore: [r.id, k], price: 25 }; });
   }
 }

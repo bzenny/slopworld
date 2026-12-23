@@ -2,6 +2,7 @@
 import { CREATURES, EFFECTS, FX, ITEMS, MUTATIONS, TILES } from './defs';
 import { Game } from './game';
 import { factLine, rulerFacts } from './lore';
+import { activeQuests, buyList, giverMarker, optionLabel, QUESTS, questProgress, sellList, targetText, who } from './talk';
 
 const TS = 16, SCALE = 2, CELL = TS * SCALE;
 const SIDEBAR = 270, LOG_LINES = 7, LINE_H = 18;
@@ -66,6 +67,7 @@ export class Renderer {
   fxFrame = -1;   // hit flash shows only until the next animation tick
   overlay: Overlay = null;
   hint: string | null = null;   // prompt line (e.g. aiming acid spit)
+  journalTab: 'lore' | 'quests' = 'lore';   // Tab switches inside the journal
   constructor(public canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
   }
@@ -138,7 +140,9 @@ export class Renderer {
     for (const e of m.entities) if (!vis(e.x, e.y) && g.senses(e)) { c.globalAlpha = 0.5; this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL); c.globalAlpha = 1; }
     for (const e of m.entities) if (vis(e.x, e.y)) {
       this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL, m.tiles[e.y * m.w + e.x]);
-      if (g.isHostile(e) && e.hp < e.maxHp) { c.fillStyle = '#400'; c.fillRect((e.x - cx) * CELL + 2, (e.y - cy) * CELL, CELL - 4, 3); c.fillStyle = '#f33'; c.fillRect((e.x - cx) * CELL + 2, (e.y - cy) * CELL, (CELL - 4) * e.hp / e.maxHp, 3); }
+      const mk = giverMarker(g, e);   // v5 quest marker, drawn as text on the tile above
+      if (mk) this.text(mk, (e.x - cx) * CELL + CELL / 2, (e.y - cy - 1) * CELL + 4, mk === '!' ? '#ffe030' : '#40ff60', CELL - 6, 'center');
+      if ((g.isHostile(e) || e.follower) && e.hp < e.maxHp) { c.fillStyle = '#400'; c.fillRect((e.x - cx) * CELL + 2, (e.y - cy) * CELL, CELL - 4, 3); c.fillStyle = '#f33'; c.fillRect((e.x - cx) * CELL + 2, (e.y - cy) * CELL, (CELL - 4) * e.hp / e.maxHp, 3); }
     }
     if (!g.dead) this.thing('player', (p.x - cx) * CELL, (p.y - cy) * CELL, m.tiles[p.y * m.w + p.x], g.playerTint());
     if (this.frame === this.fxFrame) { c.globalAlpha = 0.7; for (const i of g.fx) this.thing('fx_hit', (i % m.w - cx) * CELL, (((i / m.w) | 0) - cy) * CELL); c.globalAlpha = 1; }
@@ -191,6 +195,8 @@ export class Renderer {
       if (k !== 'Amu' || id) line(`${k}: ${id ? ITEMS[id].name : '-'}`, id && ITEMS[id].relic !== undefined ? GOLD : '#aaa', 12);
     }
     if (g.torchTurns > 0) line(`Torch: ${g.torchTurns}`, '#ffb040', 12);
+    for (const f of g.map.entities) if (f.follower && f.hp > 0) line(`Following: ${f.name ?? 'someone'} (${f.hp})`, '#e0d0a0', 12);
+    for (const q of activeQuests(g)) line(`\u25ba ${QUESTS[q.tpl].short(g, q)}`.slice(0, 32), '#ffe080', 12);
     y += 10;
     line('i inv  g get  m map  q journal', '#777', 12);
     line('> < stairs  ? help', '#777', 12);
@@ -247,14 +253,16 @@ export class Renderer {
       'Inventory: i, then a letter to quaff / wield / wear / read',
       'World map: m        Sprites/glyphs: t        Help: ?',
       'Fire (acid spit mutation): f, then a direction',
-      'Chat: c, then a direction (share a potion for a secret)',
+      'Talk: c, then a direction; bumping a merchant, priest or quest-',
+      '  giver (yellow !) talks too. Pick a lettered option, Esc = bye.',
+      'Trade: talk to a merchant. Tab = Buy/Sell, letter = 1 item, Esc back.',
       'Reputation: v   (factions you have met, by tier)',
-      'Journal: q   (rulers of old; read gravestones, statues, books)',
+      'Journal: q   (Tab: Lore / Quests). Up to 3 jobs at once; green ? = done.',
       '',
       'SLOP: sludge, slimes and cave mushrooms fill your slop meter.',
       'Every 20% you mutate: pick one of three (a/b/c). From 40%',
       'on, one offer is a stronger deal that comes with a defect.',
-      'A priest can cleanse you (bump them) - for 10 gold per slop.',
+      'A priest can cleanse you (talk to them) - for 10 gold per slop.',
       '',
       'Sewers lie under city grates; catacombs under church crypts.',
       'Barrows and tunnels dot the wilds; caves hide in the mountains.',
@@ -266,6 +274,7 @@ export class Renderer {
 
   private choice(g: Game) {
     const ch = g.pendingChoice!;
+    if (ch.kind === 'talk' || ch.kind === 'trade') { this.talk(g, ch); return; }
     if (ch.kind === 'ritual') {
       const [x, y] = this.panel(460, 130, 'Slop ritual');
       this.text(`Share a potion with the ${ch.who}?`, x + 230, y + 50, '#ddd', 14, 'center');
@@ -296,6 +305,33 @@ export class Renderer {
     });
   }
 
+  private talk(g: Game, ch: { kind: 'talk' | 'trade'; uid: number; line?: string; options?: string[]; mode?: 'buy' | 'sell' }) {
+    const e = g.map.entities.find(x => x.uid === ch.uid);
+    const head = e ? `${who(e, true)}${e.faction ? `  (${g.factionName(e.faction)}: ${g.tier(e.faction).name})` : ''}` : 'Conversation';
+    if (ch.kind === 'talk') {
+      const opts = ch.options ?? [];
+      const [x, y] = this.panel(700, 110 + opts.length * 22, head);
+      const ln = ch.line ?? '', spk = e ? who(e, true) : 'They';
+      this.text(clip(ln.startsWith('"') ? `${spk} says: ${ln}` : `${spk} ${ln}`, 72), x + 20, y + 44, '#e0d0a0', 14);
+      opts.forEach((id, k) => this.text(clip(`${String.fromCharCode(97 + k)}) ${optionLabel(g, e, id)}`, 70), x + 20, y + 76 + k * 22, id === 'bye' ? '#999' : '#ddd', 15));
+      return;
+    }
+    if (!e) return;
+    const buying = ch.mode === 'buy';
+    const rows = buying ? buyList(g, e).map(r => ({ name: ITEMS[r.id].name, price: r.price, ok: g.gold >= r.price, note: '' }))
+      : sellList(g, e).map(r => ({ name: `${ITEMS[r.id].name}${r.qty > 1 ? ' x' + r.qty : ''}`, price: r.price, ok: !r.equipped, note: r.equipped ? ' (equipped)' : '' }));
+    const [x, y] = this.panel(520, 120 + Math.max(1, rows.length) * 22, `${head}`);
+    this.text(`Gold: ${g.gold}`, x + 20, y + 40, '#ffd700', 15);
+    this.text(buying ? '[BUY]  sell' : ' buy  [SELL]', x + 500, y + 40, '#8fdc5a', 15, 'right');
+    if (!rows.length) this.text(buying ? '(sold out)' : '(nothing they want)', x + 20, y + 70, '#888');
+    rows.forEach((r, k) => {
+      const col = r.ok ? '#ddd' : '#666', py = y + 70 + k * 22;
+      this.text(`${String.fromCharCode(97 + k)}) ${r.name}${r.note}`, x + 20, py, col, 15);
+      this.text(`${r.price} g`, x + 500, py, r.ok ? '#ffd700' : '#666', 15, 'right');
+    });
+    this.text('letter = 1 item   Tab = buy/sell   Esc = back', x + 260, y + 90 + Math.max(1, rows.length) * 22, '#777', 13, 'center');
+  }
+
   private reputation(g: Game) {
     const fs = [...g.met].sort((a, b) => g.effRep(b) - g.effRep(a));
     const [x, y] = this.panel(460, 70 + Math.max(1, fs.length) * 22, 'Reputation  (v / Esc to close)');
@@ -309,6 +345,7 @@ export class Renderer {
   }
 
   private journal(g: Game) {
+    if (this.journalTab === 'quests') { this.questLog(g); return; }
     const h = g.continent.history, c = g.continent;
     const rows: [string, string, number][] = [];   // text, colour, indent
     for (const r of h?.rulers ?? []) {
@@ -318,8 +355,24 @@ export class Renderer {
       for (const k of keys) rows.push([factLine(h!, c.cities, c.entrances, k), k.endsWith(':relic') ? GOLD : '#bbb', 1]);
     }
     const lh = 18, hgt = Math.min(this.canvas.height - 20, 70 + Math.max(1, rows.length) * lh);
-    const [x, y] = this.panel(620, hgt, `Journal: rulers of ${c.name}  ${g.lore.size}/${g.loreTotal()}  (q / Esc)`);
+    const [x, y] = this.panel(620, hgt, `Journal: rulers of ${c.name}  ${g.lore.size}/${g.loreTotal()}  (Tab: quests, q / Esc)`);
     if (!rows.length) this.text('No history is known.', x + 20, y + 46, '#888');
+    rows.slice(0, Math.floor((hgt - 60) / lh)).forEach(([t, col, ind], k) => this.text(t, x + 20 + ind * 20, y + 44 + k * lh, col, ind ? 13 : 15));
+  }
+
+  private questLog(g: Game) {
+    const rows: [string, string, number][] = [];
+    const act = activeQuests(g), old = g.quests.filter(q => q.status !== 'active');
+    for (const q of act) {
+      rows.push([clip(QUESTS[q.tpl].goal(g, q), 66), '#ffe080', 0]);
+      const prog = questProgress(g, q), tgt = targetText(g, q);
+      rows.push([`for ${g.continent.cities[q.city]?.name}${prog ? ': ' + prog : ''}`, '#bbb', 1]);
+      if (tgt) rows.push([clip(tgt[0].toUpperCase() + tgt.slice(1), 70), '#bbb', 1]);
+    }
+    for (const q of old) rows.push([clip(`${q.status === 'done' ? 'Done' : 'Failed'}: ${QUESTS[q.tpl].goal(g, q)}`, 66), '#666', 0]);
+    const lh = 18, hgt = Math.min(this.canvas.height - 20, 70 + Math.max(1, rows.length) * lh);
+    const [x, y] = this.panel(620, hgt, `Journal: quests  ${act.length}/3 active  (Tab: lore, q / Esc)`);
+    if (!rows.length) this.text('No jobs yet. Look for a yellow ! above a townsperson.', x + 20, y + 46, '#888');
     rows.slice(0, Math.floor((hgt - 60) / lh)).forEach(([t, col, ind], k) => this.text(t, x + 20 + ind * 20, y + 44 + k * lh, col, ind ? 13 : 15));
   }
 
@@ -353,4 +406,5 @@ export class Renderer {
   }
 }
 
+const clip = (s: string, n: number) => s.length > n ? s.slice(0, n - 1) + '…' : s;
 function shade(col: string) { return col.length === 7 ? col + '99' : col; }

@@ -12,6 +12,7 @@ export interface ItemDef {
   relic?: number;             // ruler id: a unique relic (registered at world generation, see history.ts)
   powers?: string[];          // RELIC_POWERS ids, live while equipped
   lore?: [number, number];    // book: (ruler id, event index)
+  price?: number;             // shop price (CONTRACT-v5 §2); relics, gold and keys have none
 }
 
 const T = (name: string, glyph: string, fg: string, bg: string, walk: boolean, opaque: boolean, under?: string): TileDef =>
@@ -122,10 +123,11 @@ export interface FactionDef {
   secret?: 'entrance' | 'slop';       // what a shared potion buys
   swapFrom?: number;                  // non-hostile members only bump-swap from this effRep (default: always)
   lines?: string[];                   // chat lines for kinds without their own TALK lines
+  hostileBelow?: number;              // non-provoked members turn hostile when effRep < this (default 0)
 }
 const shun = (s: number) => s >= 80 ? -30 : s >= 60 ? -10 : 0;   // cities shun heavy mutants: wary at 60, hunted at 80
 export const FACTIONS: Record<string, FactionDef> = {
-  town: { name: '{city} folk', rep: 10, kill: -25, slop: shun, secret: 'entrance' },   // template for town:<city index>
+  town: { name: '{city} folk', rep: 10, kill: -25, slop: shun, secret: 'entrance', hostileBelow: -49 },   // Disliked towns only refuse to talk (v5); Hated ones attack   // template for town:<city index>
   crown: { name: 'The Crown', rep: 10, kill: -25, slop: shun, secret: 'entrance' },
   dead: { name: 'Restless Dead', rep: -100, kill: -10, bounty: 1, lines: ['rattles something about the cold.', 'stares through you with empty sockets.'] },
   gutter: { name: 'Gutter Kin', rep: -30, kill: -10, bounty: 1, secret: 'entrance', lines: ['squeaks something about the drains.', 'burbles contentedly.', 'sniffs at your boots.'] },
@@ -143,21 +145,21 @@ export const REP_TIERS: { name: string; min: number; color: string }[] = [
 export const repTier = (n: number) => REP_TIERS.find(t => n >= t.min)!;
 
 export const ITEMS: Record<string, ItemDef> = {
-  potion_red: { name: 'red potion', glyph: '!', fg: '#ff4040', kind: 'potion', heal: 20 },
-  potion_green: { name: 'green potion', glyph: '!', fg: '#40ff40', kind: 'potion', heal: 8 },
-  scroll: { name: 'scroll of mapping', glyph: '?', fg: '#f0e0c0', kind: 'scroll' },
-  dagger: { name: 'dagger', glyph: ')', fg: '#c0c0d0', kind: 'weapon', atk: 2 },
-  sword: { name: 'sword', glyph: ')', fg: '#e0e0f0', kind: 'weapon', atk: 4 },
-  axe: { name: 'axe', glyph: ')', fg: '#d0b090', kind: 'weapon', atk: 5, twoHanded: true },
-  mace: { name: 'mace', glyph: ')', fg: '#b0b0b0', kind: 'weapon', atk: 4, twoHanded: true },
-  spear: { name: 'spear', glyph: '/', fg: '#c0a070', kind: 'weapon', atk: 3, twoHanded: true },
-  leather_armor: { name: 'leather armor', glyph: '[', fg: '#a07040', kind: 'armor', def: 1 },
-  chain_armor: { name: 'chain mail', glyph: '[', fg: '#c0c0d0', kind: 'armor', def: 3 },
-  shield: { name: 'shield', glyph: ']', fg: '#c0a060', kind: 'shield', def: 1 },
+  potion_red: { name: 'red potion', glyph: '!', fg: '#ff4040', kind: 'potion', heal: 20, price: 30 },
+  potion_green: { name: 'green potion', glyph: '!', fg: '#40ff40', kind: 'potion', heal: 8, price: 15 },
+  scroll: { name: 'scroll of mapping', glyph: '?', fg: '#f0e0c0', kind: 'scroll', price: 40 },
+  dagger: { name: 'dagger', glyph: ')', fg: '#c0c0d0', kind: 'weapon', atk: 2, price: 20 },
+  sword: { name: 'sword', glyph: ')', fg: '#e0e0f0', kind: 'weapon', atk: 4, price: 60 },
+  axe: { name: 'axe', glyph: ')', fg: '#d0b090', kind: 'weapon', atk: 5, twoHanded: true, price: 80 },
+  mace: { name: 'mace', glyph: ')', fg: '#b0b0b0', kind: 'weapon', atk: 4, twoHanded: true, price: 60 },
+  spear: { name: 'spear', glyph: '/', fg: '#c0a070', kind: 'weapon', atk: 3, twoHanded: true, price: 35 },
+  leather_armor: { name: 'leather armor', glyph: '[', fg: '#a07040', kind: 'armor', def: 1, price: 30 },
+  chain_armor: { name: 'chain mail', glyph: '[', fg: '#c0c0d0', kind: 'armor', def: 3, price: 120 },
+  shield: { name: 'shield', glyph: ']', fg: '#c0a060', kind: 'shield', def: 1, price: 40 },
   gold: { name: 'gold', glyph: '$', fg: '#ffd700', kind: 'gold' },
-  food: { name: 'ration', glyph: '%', fg: '#d0a060', kind: 'food', heal: 6 },
+  food: { name: 'ration', glyph: '%', fg: '#d0a060', kind: 'food', heal: 6, price: 8 },
   key: { name: 'old key', glyph: '-', fg: '#ffd040', kind: 'misc' },
-  torch: { name: 'torch', glyph: '|', fg: '#ffa030', kind: 'torch' },
+  torch: { name: 'torch', glyph: '|', fg: '#ffa030', kind: 'torch', price: 10 },
 };
 
 export const FX: Record<string, { glyph: string; fg: string }> = {
@@ -203,6 +205,9 @@ export interface Entity {
   faction?: string; mutations?: string[]; slop?: number; talk?: string; lore?: string;   // Qud-layer parts (talk/lore unused yet)
   provoked?: boolean;   // attacked by the player (or near a provoked kin): hostile until the player leaves the map
   ritual?: boolean;     // already shared a potion with the player
+  name?: string;        // v5: quest-givers and lost people have names
+  giver?: boolean; lost?: boolean; follower?: boolean;   // v5 quest flags
+  joined?: boolean;     // v5: joined this cultist's rite
 }
 export interface FloorItem { id: string; x: number; y: number; qty: number; }
 export interface Rect { x: number; y: number; w: number; h: number; }

@@ -5,6 +5,7 @@ import { generateLevel, levelId, MAX_DEPTH } from './dungeon';
 import { bookLore, compass, gravestoneLore, Lore, relicLine, rulerFacts, rumourLore, statueLore } from './lore';
 import { chance, DIRS8, int, RNG, weighted } from './rng';
 import { generateWorld } from './world';
+import { assignGivers, onKill, onLevel, openTalk, Quest, questsUpdate, resolveTalk, ShopState } from './talk';
 
 export type Cmd =
   | { t: 'move'; dx: number; dy: number } | { t: 'wait' } | { t: 'down' } | { t: 'up' }
@@ -16,7 +17,9 @@ export type Cmd =
 
 export interface MutationOffer { ids: string[]; deal: boolean; }
 export type Choice = { kind: 'mutation'; threshold: number; options: MutationOffer[] } | { kind: 'cleanse'; cost: number }
-  | { kind: 'ritual'; uid: number; who: string };   // share a potion (0 = yes, 1 = no)
+  | { kind: 'ritual'; uid: number; who: string }    // share a potion (0 = yes, 1 = no)
+  | { kind: 'talk'; uid: number; line: string; options: string[] }   // v5 conversation: option ids from talk.ts DIALOGUE
+  | { kind: 'trade'; uid: number; mode: 'buy' | 'sell' };           // row index; -1 = back to the menu, -2 = Buy/Sell
 type Actor = { ent: Entity; getSpeed: () => number };
 
 export interface InvItem { id: string; qty: number; }
@@ -45,6 +48,9 @@ export class Game {
   rep: Record<string, number> = {};          // base reputation per faction id (effRep adds live modifiers)
   met = new Set<string>();                    // factions killed, chatted with or provoked
   lore = new Set<string>();                   // known history facts: r2:e1, r2:death, r2:tomb, r2:relic
+  quests: Quest[] = [];                       // v5: active, done and failed
+  questCounts: Record<number, number> = {};   // v5: quests finished per city (the offer sequence index)
+  shopState: Record<number, ShopState> = {};  // v5: per merchant uid, items bought since the last restock
   private tiers: Record<string, string> = {}; // last logged tier per faction
   private sched = new ROT.Scheduler.Speed<Actor>();
   private schedMap: GameMap | null = null;
@@ -66,6 +72,7 @@ export class Game {
     this.log(`Welcome to SlopWorld. You stand in ${cap.name}, capital of ${cont.name}.`, '#ffd060');
     this.log('Sewers lie beneath the grates, catacombs below the church. Press ? for help.', '#c0c0c0');
     this.checkTiers(true);
+    assignGivers(this);
     this.computeFov();
   }
 
@@ -145,7 +152,7 @@ export class Game {
   }
   roll(p: number) { return chance(p); }
   The(e: Entity) { const n = CREATURES[e.kind]?.name ?? e.kind; return `The ${n}`; }
-  isHostile(e: Entity) { return e !== this.player && (!e.faction || !!e.provoked || (e.kind !== 'priest' && this.effRep(e.faction) < 0)); }   // no faction (boss): always
+  isHostile(e: Entity) { return e !== this.player && (!e.faction || !!e.provoked || (e.kind !== 'priest' && this.effRep(e.faction) < (factionDef(e.faction)?.hostileBelow ?? 0))); }   // no faction (boss): always
 
   // ---- reputation: base in `rep`, effRep adds mutation + slop modifiers live ----
   baseRep(f: string) { return this.rep[f] ?? factionDef(f)?.rep ?? 0; }
@@ -233,6 +240,7 @@ export class Game {
   }
   private resolveChoice(index: number) {
     const c = this.choices[0]; if (!c) return;
+    if (c.kind === 'talk' || c.kind === 'trade') { resolveTalk(this, c, index); return; }
     if (c.kind === 'mutation') {
       const o = c.options[index]; if (!o) return;
       this.choices.shift();
@@ -283,22 +291,15 @@ export class Game {
     return true;
   }
 
-  /** Talk to an adjacent creature (`c` + direction). Costs a turn only if someone answers. */
+  /** Talk to an adjacent creature (`c` + direction): opens the conversation menu (talk.ts). Takes no game time. */
   private chat(dx: number, dy: number): boolean {
     const e = this.entityAt(this.player.x + dx, this.player.y + dy);
-    if (!e || !e.faction || this.isHostile(e)) { this.log('No one to talk to.', '#808080'); return false; }
-    const f = e.faction, t = this.tier(f), name = CREATURES[e.kind].name;
-    this.met.add(f);
-    const shunned = this.muts().some(m => m.shunnedBy?.includes(e.kind));
-    const gossip = !shunned && (e.kind === 'townsfolk' || e.kind === 'merchant') && this.hist.rulers.length > 0 && chance(0.5);
-    if (gossip) { const l = this.rumour(e); this.read({ text: `The ${name} says: "${l.text}" (${this.factionName(f)}: ${t.name})`, facts: l.facts }, '#e0d0a0'); }
-    else this.log(`The ${name} ${shunned ? 'holds their nose and turns away.' : pickLine(e)} (${this.factionName(f)}: ${t.name})`, shunned ? '#a0a080' : '#a0a0c0');
-    if (!shunned && !e.ritual && this.inv.some(s => ITEMS[s.id].kind === 'potion')) {
-      this.choices.push({ kind: 'ritual', uid: e.uid, who: name });
-      this.log(`The ${name} eyes your potions. Share one? (y/n)`, '#c0a0ff');
-    }
-    return true;
+    if (!e) { this.log('No one to talk to.', '#808080'); return false; }
+    openTalk(this, e);
+    return false;
   }
+  /** The speaker's opening line (talk overlay). */
+  speakerLine(e: Entity) { return pickLine(e); }
   /** Slop ritual: share a potion (red first) for +15 rep and the faction's secret. False if refused. */
   ritual(e: Entity): boolean {
     const k = ['potion_red', 'potion_green'].map(id => this.inv.findIndex(s => s.id === id)).find(i => i >= 0);
@@ -357,7 +358,7 @@ export class Game {
   /** Returns true if the command consumed a turn. */
   act(cmd: Cmd): boolean {
     if (this.dead) return false;
-    if (cmd.t === 'choose') { this.resolveChoice(cmd.index); this.checkTiers(); return false; }
+    if (cmd.t === 'choose') { this.resolveChoice(cmd.index); this.checkTiers(); questsUpdate(this); return false; }
     if (this.choices.length) return false;   // overlay open: time is paused
     this.fx = [];
     let took = false;
@@ -382,6 +383,7 @@ export class Game {
     }
     if (took) this.endTurn();
     this.checkTiers();
+    questsUpdate(this);
     return took;
   }
 
@@ -409,11 +411,7 @@ export class Game {
     const target = this.entityAt(nx, ny);
     if (target) {
       if (this.isHostile(target)) { this.attack(p, target); return true; }
-      if (target.kind === 'priest' && (p.slop ?? 0) > 0) {
-        this.choices.push({ kind: 'cleanse', cost: 10 * p.slop! });
-        this.log(`The priest offers a cleansing rite for ${10 * p.slop!} gold. (y/n)`, '#f0f0ff');
-        return false;
-      }
+      if (target.kind === 'merchant' || target.kind === 'priest' || target.giver) { openTalk(this, target); return false; }   // v5: bump to talk (free)
       const swapFrom = target.faction ? factionDef(target.faction)?.swapFrom : undefined;
       if (swapFrom !== undefined && this.effRep(target.faction!) < swapFrom) { this.log(`The ${CREATURES[target.kind].name} does not make way for you.`, '#a0a0a0'); return false; }
       // peaceful: swap places
@@ -460,7 +458,7 @@ export class Game {
     const aAtk = a === this.player ? this.atk : a.atk;
     const dDef = d === this.player ? this.def : d.def;
     const an = a === this.player ? 'You' : `The ${CREATURES[a.kind].name}`;
-    const dn = d === this.player ? 'you' : `the ${CREATURES[d.kind].name}`;
+    const dn = d === this.player ? 'you' : d.name ?? `the ${CREATURES[d.kind].name}`;
     if (a === this.player) this.provoke(d);
     if (!chance(0.85)) { this.log(`${an} miss${a === this.player ? '' : 'es'} ${dn}.`, '#808080'); return; }
     const dmg = Math.max(1, int(Math.ceil(aAtk / 2), aAtk) - Math.floor(dDef / 2) - int(0, Math.ceil(dDef / 2)));
@@ -471,16 +469,19 @@ export class Game {
     if (d === this.player && CREATURES[a.kind].slopHit && d.hp > 0) this.addSlop(CREATURES[a.kind].slopHit!);
     if (d.hp <= 0) {
       if (d === this.player) { this.dead = true; this.killedBy = CREATURES[a.kind].name; this.log('You die...', '#ff2020'); return; }
-      this.kill(d);
+      this.kill(d, a === this.player);
     }
   }
 
-  private kill(d: Entity) {
+  /** byPlayer = false: a monster killed a follower (no rep, xp or loot). */
+  private kill(d: Entity, byPlayer = true) {
     const f = d.faction, wasHostile = this.isHostile(d);
-    this.log(`${CREATURES[d.kind].name[0].toUpperCase() + CREATURES[d.kind].name.slice(1)} dies!`, '#ffa040');
+    this.log(`${d.name ?? CREATURES[d.kind].name[0].toUpperCase() + CREATURES[d.kind].name.slice(1)} dies!`, '#ffa040');
     this.map.entities = this.map.entities.filter(e => e !== d);
     const act = this.actors.get(d); if (act) { this.sched.remove(act); this.actors.delete(d); }
     this.decal(d.x, d.y, BONY.has(d.kind) ? 'bones' : SPLAT.has(d.kind) ? 'blood' : 'corpse');
+    onKill(this, d, byPlayer);
+    if (!byPlayer) return;
     this.kills++;
     if (f) {   // reputation: the victim's kin, the Crown for town folk, a bounty for hostile wild things
       this.met.add(f);
@@ -511,13 +512,13 @@ export class Game {
   // ---- save / load: the world regenerates from the seed; only changed state is stored ----
   toSave(): string {
     const maps = [...this.maps.values()].map(m => ({ id: m.id, tiles: packTiles(m.tiles), seen: packBits(m.seen), entities: m.entities, items: m.items, decals: m.decals, exitUp: m.exitUp }));
-    const { seed, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, player, choices, cooldowns, lastAte, rep } = this;
-    return JSON.stringify({ v: 4, seed, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|No sprite atlas)/.test(m.text)).slice(-30), maps });
+    const { seed, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, player, choices, cooldowns, lastAte, rep, quests, questCounts, shopState } = this;
+    return JSON.stringify({ v: 5, seed, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], quests, questCounts, shopState, messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|No sprite atlas)/.test(m.text)).slice(-30), maps });
   }
 
   static fromSave(json: string): Game {
     const s = JSON.parse(json);
-    if (![1, 2, 3, 4].includes(s.v)) throw new Error('unknown save version');
+    if (![1, 2, 3, 4, 5].includes(s.v)) throw new Error('unknown save version');
     // history, relic ITEMS and renamed tombs regenerate from the seed in the constructor below (ids are unchanged)
     const g = new Game(s.seed);
     for (const sm of s.maps) {
@@ -536,6 +537,8 @@ export class Game {
     }
     if (s.v >= 3) { Object.assign(g.rep, s.rep); g.met = new Set(s.met ?? []); }
     g.lore = new Set(s.v >= 4 ? s.lore ?? [] : []);   // v3 -> v4: lore []
+    if (s.v >= 5) { g.quests = s.quests ?? []; g.questCounts = s.questCounts ?? {}; g.shopState = s.shopState ?? {}; }
+    else assignGivers(g);   // v4 -> v5: no quests; givers chosen again on the saved townsfolk
     for (const k of ['player', 'level', 'xp', 'gold', 'turn', 'inv', 'weapon', 'armor', 'shield', 'amulet', 'torchTurns', 'kills', 'messages', 'choices', 'cooldowns', 'lastAte'] as const) if (s[k] !== undefined) (g as any)[k] = s[k];
     const p = g.player;
     p.effects ??= []; p.mutations ??= []; p.slop ??= 0; delete (p as any).hostile;
@@ -555,16 +558,25 @@ export class Game {
       const ent = this.continent.entrances.find(e => e.id === entId)!;
       lvl = generateLevel(this.seed, ent, depth, this.map.continentId, this.continent.history);
       this.maps.set(id, lvl);
+      onLevel(this, lvl);   // v5: a lost person may be waiting here
     }
     return lvl;
   }
 
   private moveTo(m: GameMap, x: number, y: number) {
     for (const e of [...this.map.entities, ...m.entities]) delete e.provoked;   // provocation lasts until you leave the map
+    const p = this.player, old = this.map;   // v5: followers within 3 tiles come along
+    const fol = old === m ? [] : old.entities.filter(e => e.follower && e.hp > 0 && Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= 3);
     this.map = m; this.player.x = x; this.player.y = y;
     // nudge anything standing on the arrival tile
     const e = this.entityAt(x, y);
     if (e) for (const [dx, dy] of DIRS8) if (walkable(this.tileAt(x + dx, y + dy)) && !this.entityAt(x + dx, y + dy)) { e.x = x + dx; e.y = y + dy; break; }
+    for (const f of fol) {
+      const spot = DIRS8.find(([dx, dy]) => walkable(this.tileAt(x + dx, y + dy)) && !this.entityAt(x + dx, y + dy));
+      if (!spot) continue;   // no room: they stay behind
+      old.entities = old.entities.filter(o => o !== f);
+      f.x = x + spot[0]; f.y = y + spot[1]; m.entities.push(f);
+    }
     this.computeFov();
   }
 
@@ -674,8 +686,16 @@ export class Game {
   private monsterTurn(e: Entity) {
     const p = this.player, m = this.map, cd = CREATURES[e.kind];
     if (e.effects?.length) { this.tickEffects(e); if (e.hp <= 0) return; }
-    if (!this.isHostile(e)) { if (chance(0.4)) this.wander(e); return; }
     const dist = Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y));
+    if (!this.isHostile(e)) {
+      if (e.follower) { if (dist > 1) this.stepToward(e, p.x, p.y); }   // v5: followers keep up
+      else if (!e.lost && chance(0.4)) this.wander(e);                // the lost wait to be found
+      return;
+    }
+    if (dist > 1) {   // v5: anything hostile next to a follower (and not to you) goes for them
+      const f = m.entities.find(o => o.follower && o.hp > 0 && Math.max(Math.abs(o.x - e.x), Math.abs(o.y - e.y)) === 1);
+      if (f) { this.attack(e, f); return; }
+    }
     const seen = this.visible.has(e.y * m.w + e.x) && dist <= 9 + this.mod(p, 'wake');
     if (seen) e.awake = true;
     if (!e.awake || (cd.erratic && chance(cd.erratic)) || chance(this.mod(e, 'misdirect'))) { if (chance(e.awake ? 1 : 0.3)) this.wander(e); return; }
