@@ -45,7 +45,7 @@ Policies change, so re-read itch.io's current AI disclosure wording on the uploa
 
 > **SlopWorld** is a turn-based roguelike you play in your browser. It's built for depth that's easy to pick up: one key to move, bump to fight, and a world that rewards poking at it.
 >
-> Every run generates a new continent. There are four to six walled cities with sewers beneath them, catacombs under the oldest churches, and barrows, tunnels and mountain caves out in the wilds. Somewhere in the Great Cave waits the Axolotl King.
+> Every run generates a new continent. There are four to six walled cities with sewers beneath them, catacombs under two of their churches, and barrows, tunnels and mountain caves out in the wilds. Somewhere in the Great Cave waits the Axolotl King.
 >
 > - **Slop:** the sludge gets into you. Every 20% you mutate. Pick one of three, and later take darker deals that come with defects. A priest can scrub you clean, for a price.
 > - **A world with a past:** each world writes its own history of rulers, betrayals and burials. Gravestones, statues and books point to real tombs and real relics.
