@@ -14,14 +14,17 @@ export interface MainQuest {
   cleansed: boolean;           // step 2: the priest has spoken
   open: boolean;               // the Seal has been set in the Great Cave's door
   placed: string[];            // story items already put in the world
+  refills: number;             // step 1: salves the captain has handed out
+  boots: 0 | 1 | 2;            // the warden's boots: unheard of, heard of, know where
 }
-export const newMain = (): MainQuest => ({ step: 1, kills: 0, cleansed: false, open: false, placed: [] });
+export const newMain = (): MainQuest => ({ step: 1, kills: 0, cleansed: false, open: false, placed: [], refills: 0, boots: 0 });
 
 export const NEST = 5;
 export const STEPS = ['Trouble Below', 'Where the Slop Comes From', 'The King Who Sealed It', 'The Axolotl King'];
 const CAPTAINS = ['Captain Hroth', 'Captain Isolde', 'Captain Brand', 'Captain Wenna', 'Captain Corvin', 'Captain Marta'];
 
 ITEMS.ledger = { name: 'green-stained ledger', glyph: '+', fg: '#8fdc5a', kind: 'misc', sprite: 'book' };
+ITEMS.warden_boots = { name: "warden's oiled boots", glyph: '[', fg: '#c08040', kind: 'misc', sprite: 'leather_armor' };
 ITEMS.seal = { name: 'Seal of the Great Cave', glyph: '"', fg: '#ffd060', kind: 'misc', sprite: 'relic_amulet' };
 
 // ---- who and where ----
@@ -60,10 +63,12 @@ export function assignCaptain(g: Game) {
 export function startStory(g: Game) {
   assignCaptain(g);
   const c = findOw(g, e => !!e.captain); if (!c) return;
-  g.log(`${c.name} waves you over: "You there, with the dagger. Something is breeding in our sewers. Kill ${NEST} of them and I'll pay you properly."`, '#ffe080');
+  g.log(`${c.name} waves you over: "You there, with the dagger. Something is breeding in our sewers. Kill ${NEST} of them and I'll pay you properly. Take these salves, and come back to me if you run short."`, '#ffe080');
+  give(g, 'salve', 2);
   g.log('The nearest sewer grate is marked on your map (m). q shows your journal.', '#c0c0c0');
   mark(g, nearestSewer(g));
 }
+const give = (g: Game, id: string, n: number) => { const s = g.inv.find(i => i.id === id); if (s) s.qty += n; else g.inv.push({ id, qty: n }); };
 function nearestSewer(g: Game) {
   const [cx, cy] = capital(g).center;
   return g.continent.entrances.filter(e => e.id.startsWith(`sewer_${capitalIdx(g)}_`)).sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy))[0];
@@ -106,6 +111,10 @@ export function mainRows(g: Game): [string, string, number][] {
     const [px, py] = surface(g), d = Math.hypot(goal.x - px, goal.y - py);
     rows.push([d < 2 ? 'It is right here.' : `It lies ${distWord(d)} to the ${compass(goal.x - px, goal.y - py)}.`, '#bbb', 1]);
   });
+  if (m.boots && !hasBoots(g)) {
+    rows.push(['Heard in passing', '#c0a870', 0]);
+    for (const l of wrap(m.boots === 1 ? `${wardenName(g)}, the old sewer warden, crossed the sludge in oiled boots and was never burned. Someone must know where the warden was buried.` : `${wardenName(g)} was buried in the ${wardenCrypt(g)?.name}, on the second level, boots and all.`, 78)) rows.push([l, '#bbb', 1]);
+  }
   return rows;
 }
 export function wrap(s: string, n: number): string[] {
@@ -129,15 +138,43 @@ export const captainReady = (g: Game, e: Entity) => !!e.captain && g.main.step =
 export function captainReward(g: Game, e: Entity) {
   if (!captainReady(g, e)) return;
   g.main.step = 2;
+  g.main.boots ||= 1;
   const town = `town:${capitalIdx(g)}`;
   g.gold += 80; const s = g.inv.find(i => i.id === 'chain_armor'); if (s) s.qty++; else g.inv.push({ id: 'chain_armor', qty: 1 });
   g.met.add(town); g.changeRep(town, 15); g.changeRep('crown', 5);
   g.log(`${e.name} counts out 80 gold and hands you a coat of chain mail. (i to wear it)`, '#ffd700');
   g.log(`"That green filth is on you now. It changes people. See the priest in our church, and ask where it comes from."`, '#ffe080');
+  g.log(bootsHint(g), '#c0a870');
 }
 export function captainTalk(g: Game, e: Entity) {
+  if (g.main.step > 1 && !hasBoots(g)) { g.main.boots ||= 1; g.log(`${e.name}: ${bootsHint(g)}`, '#c0a870'); }
   g.log(g.main.step === 1 ? `${e.name}: "Down the grate, ${NEST} dead things, back to me. You have done ${g.main.kills}."` : `${e.name}: "You have done right by us. Finish it."`, '#ffe080');
 }
+// ---- supplies: nobody should die of an empty pack in the first sewer ----
+export const REFILLS = 3;
+const healing = (g: Game) => g.inv.reduce((n, s) => n + (s.id === 'salve' || s.id === 'potion_red' ? s.qty : 0), 0);
+export const refillReady = (g: Game, e: Entity) => !!e.captain && g.main.step === 1 && g.main.refills < REFILLS && healing(g) < 2;
+export function refill(g: Game, e: Entity) {
+  if (!refillReady(g, e)) return;
+  g.main.refills++; give(g, 'salve', 2);
+  g.log(`${e.name} hands you two salves. "They close wounds and draw out poison.${g.main.refills === REFILLS ? ' These are the last I have.' : ''}"`, '#ffe080');
+}
+
+// ---- the warden's boots: hinted by the captain, placed by townsfolk, found in another city's catacombs ----
+const WARDENS = ['Old Marrow', 'Nan Tallow', 'Grizel Fenn', 'Dunstan Reeve', 'Ossa Pike'];
+export const wardenName = (g: Game) => WARDENS[hashSeed(g.seed, 'story', 'warden') % WARDENS.length];
+export const wardenCrypt = (g: Game) => g.continent.entrances.find(e => e.theme === 'catacomb' && e.id !== `crypt_${capitalIdx(g)}`);
+export const hasBoots = (g: Game) => g.inv.some(s => s.id === 'warden_boots');
+const bootsHint = (g: Game) => `"${wardenName(g)} kept those sewers for thirty years and the sludge never burned the old warden once. Oiled boots, that was the secret. Ask around, someone will know where the grave is."`;
+/** What a townsperson knows about the grave: everyone in the warden's own city, one in three elsewhere. */
+export function bootsRumour(g: Game, e: Entity): string | null {
+  const c = wardenCrypt(g);
+  if (!c || g.main.step < 2 || hasBoots(g)) return null;
+  if (e.faction !== `town:${c.id.split('_')[1]}` && hashSeed(g.seed, 'warden', e.uid) % 3) return null;
+  g.main.boots = 2; mark(g, c);
+  return `"${wardenName(g)}, the sewer warden? Buried in the ${c.name}, on the second level. In those boots, too. Nobody wanted to pull them off."`;
+}
+
 export const priestReady = (g: Game, e: Entity) => isStoryPriest(g, e) && g.main.step === 2 && !g.main.cleansed;
 export function priestTalk(g: Game, e: Entity) {
   if (!priestReady(g, e)) return;
@@ -158,19 +195,22 @@ export function storyMarker(g: Game, e: Entity): '!' | '?' | null {
 /** Put the ledger and the Seal on their levels once those exist (also for saves made before the questline). */
 export function storyLevels(g: Game) {
   const t = clueTunnel(g), s = sealTomb(g);
+  const w = wardenCrypt(g); if (w) put(g, 'warden_boots', g.maps.get(levelId(w.id, 2)));
+  if (g.main.step === 1) for (const e of g.continent.entrances) if (e.id.startsWith(`sewer_${capitalIdx(g)}_`)) put(g, 'salve', g.maps.get(levelId(e.id, 1)), 6, 2);   // a dropped satchel near the first stairs
   if (t && g.main.step < 3) put(g, 'ledger', g.maps.get(levelId(t.id, 2)));
   if (s && g.main.step < 4) put(g, 'seal', g.maps.get(levelId(s.id, MAX_DEPTH)));
 }
-function put(g: Game, id: string, m?: GameMap) {
+function put(g: Game, id: string, m?: GameMap, within = Infinity, qty = 1) {
   if (!m?.up || g.main.placed.includes(id)) return;
   const dist = bfs(m.w, m.h, (x, y) => walkable(m.tiles[y * m.w + x]), m.up[0], m.up[1]);
   let best = -1;
-  for (let i = 0; i < dist.length; i++) if (dist[i] > (best < 0 ? 0 : dist[best]) && !m.tiles[i].startsWith('stairs') && !m.items.some(it => it.y * m.w + it.x === i)) best = i;
+  for (let i = 0; i < dist.length; i++) if (dist[i] <= within && dist[i] > (best < 0 ? 0 : dist[best]) && !m.tiles[i].startsWith('stairs') && !m.items.some(it => it.y * m.w + it.x === i)) best = i;
   if (best < 0) return;
-  m.items.push({ id, x: best % m.w, y: (best / m.w) | 0, qty: 1 });
+  m.items.push({ id, x: best % m.w, y: (best / m.w) | 0, qty });
   g.main.placed.push(id);
 }
 export function storyPickup(g: Game, id: string) {
+  if (id === 'warden_boots') g.log('Stiff, black with old oil, and dry inside. You pull them on. Sludge cannot poison you now, though the slop still seeps in.', '#ffd060');
   if (id === 'ledger' && g.main.step < 3) {
     g.main.step = 3; mark(g, sealTomb(g));
     g.log(ledgerText(g), '#e0d0a0');

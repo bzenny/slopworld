@@ -4,7 +4,7 @@ import { CREATURES, Entity, GameMap, ITEMS, walkable } from './defs';
 import { levelId } from './dungeon';
 import type { Choice, Game } from './game';
 import { compass, distWord } from './lore';
-import { captainReady, captainReward, captainTalk, priestReady, priestTalk, storyMarker } from './story';
+import { bootsRumour, refill, refillReady, captainReady, captainReward, captainTalk, priestReady, priestTalk, storyMarker } from './story';
 import { sighting } from './traces';
 import { bfs, chance, hashSeed, int, pick, RNG, withSeed } from './rng';
 
@@ -24,6 +24,7 @@ const talkable = (e: Entity) => !!e.faction && (e.faction.startsWith('town:') ||
 export const DIALOGUE: Record<string, TalkOption[]> = {
   captain: [
     { id: 'main_report', label: 'The nest is dead', when: captainReady, run: captainReward },
+    { id: 'main_refill', label: 'I need more salves', when: refillReady, run: refill },
     { id: 'main_about', label: 'About the trouble below', when: (g, e) => !captainReady(g, e), run: captainTalk },
   ],
   story_priest: [{ id: 'main_priest', label: 'The captain sent me', when: priestReady, run: priestTalk }],
@@ -50,7 +51,7 @@ export const DIALOGUE: Record<string, TalkOption[]> = {
 };
 const BYE: TalkOption = { id: 'bye', label: 'Bye', run: () => {} };
 /** Options a Disliked or shunning speaker still offers. */
-const BUSINESS = ['main_report', 'main_priest', 'turnin', 'handover', 'keep', 'cleanse'];
+const BUSINESS = ['main_report', 'main_refill', 'main_priest', 'turnin', 'handover', 'keep', 'cleanse'];
 const allOptions = () => [...Object.values(DIALOGUE).flat(), BYE];
 export const optionById = (id: string) => allOptions().find(o => o.id === id);
 export const optionLabel = (g: Game, e: Entity | undefined, id: string) => { const o = optionById(id); return !o ? id : typeof o.label === 'string' ? o.label : e ? o.label(g, e) : id; };
@@ -110,7 +111,7 @@ function rumourOption(g: Game, e: Entity) {
   if (!RATS.includes(e.kind)) {
     const l = g.rumour(e);
     g.read({ text: `${who(e, true)} says: "${l.text}"`, facts: l.facts }, '#e0d0a0');
-    const s = sighting(g, e); if (s) g.log(s, '#e0d0a0');
+    const s = bootsRumour(g, e) ?? sighting(g, e); if (s) g.log(s, '#e0d0a0');
     return;
   }
   const ow = g.continent.overworld, [px, py] = surfacePos(g);

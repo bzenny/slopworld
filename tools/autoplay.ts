@@ -9,7 +9,7 @@ import type { Game } from '../src/game';
 const D8 = [[0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
 const NOTABLE = /level|dies!|die\.\.\.|Quest|slop in you|It was|regard|You hold|depth|descend|climb|angered|equip|wield|wear/i;
 
-export function install(g: Game) {
+export function install(g: Game, careless = false) {   // careless: never rests, like an impatient new player
   const ev: string[] = [];
   let logIdx = g.messages.length;
   const seen = (x: number, y: number) => g.map.seen[y * g.map.w + x];
@@ -76,7 +76,7 @@ export function install(g: Game) {
     if (gear()) return 'gear';
     if (g.hungerState() !== 'fed') { const f = g.inv.findIndex(s => s.id === 'food'); if (f >= 0) { ev.push(`T${g.turn} eat (${g.hungerState()})`); g.act({ t: 'use', index: f }); return 'eat'; } }
     // rest like a player: nothing hostile in view and below 75% -> wait it out (off sludge)
-    if (g.hungerState() === 'fed' && g.player.hp < g.player.maxHp * 0.75 && !foes(9).length && g.tileAt(g.player.x, g.player.y) !== 'sewer_sludge' && !g.player.effects?.some(f => f.id === 'poisoned' && f.turns > 6)) { g.act({ t: 'wait' }); return 'rest'; }
+    if (!careless && g.hungerState() === 'fed' && g.player.hp < g.player.maxHp * 0.75 && !foes(9).length && g.tileAt(g.player.x, g.player.y) !== 'sewer_sludge' && !g.player.effects?.some(f => f.id === 'poisoned' && f.turns > 6)) { g.act({ t: 'wait' }); return 'rest'; }
     const near = foes(5).sort((a, b) => cheb(a.x, a.y) - cheb(b.x, b.y))[0];
     if (near && stepTo(near.x, near.y)) return 'hunt';
     if (g.map.items.some(i => i.x === g.player.x && i.y === g.player.y)) { g.act({ t: 'pickup' }); return 'pickup'; }

@@ -5,7 +5,8 @@ import { generateLevel, levelId, MAX_DEPTH } from './dungeon';
 import { bookLore, compass, factLine, gravestoneLore, Lore, relicLine, rulerFacts, rumourLore, statueLore } from './lore';
 import { bfs, chance, DIRS8, hashSeed, int, pick, RNG, weighted, withSeed } from './rng';
 import { generateWorld } from './world';
-import { mayEnter, MainQuest, migrateStory, newMain, startStory, storyKill, storyLevels, storyPickup } from './story';
+import { newTips, Tips, tipsUpdate, veteranTips } from './tips';
+import { hasBoots, mayEnter, MainQuest, migrateStory, newMain, startStory, storyKill, storyLevels, storyPickup } from './story';
 import { statueSpot } from './traces';
 import { assignGivers, onKill, onLevel, openTalk, Quest, questsUpdate, resolveTalk, ShopState } from './talk';
 
@@ -49,6 +50,7 @@ export class Game {
   dead = false; killedBy = '';
   won = false;                                // the Axolotl King is dead: the run is over
   main: MainQuest = newMain();
+  tips: Tips = newTips();
   ridgeStatue = -1;                           // overworld tile, scenery only (from the seed, not saved)
   kills = 0;
   fx: number[] = [];   // tile indices hit this turn (render flashes them)
@@ -521,6 +523,7 @@ export class Game {
     if (took && !this.won) this.endTurn();
     this.checkTiers();
     questsUpdate(this);
+    if (took) tipsUpdate(this);
     return took;
   }
 
@@ -584,7 +587,7 @@ export class Game {
     if (!this.playerCanWalk(t)) { return false; }
     if (t === 'door_closed') { m.tiles[ny * m.w + nx] = 'door_open'; this.log('You open the door.'); }
     p.x = nx; p.y = ny;
-    if (t === 'sewer_sludge' && !this.hasEffect(p, 'poisoned') && chance(0.3)) { this.log('The sludge burns! (green potion cures)', '#80ff40'); this.addEffect(p, 'poisoned', 6); }
+    if (t === 'sewer_sludge' && !hasBoots(this) && !this.hasEffect(p, 'poisoned') && chance(0.3)) { this.log('The sludge burns! (a salve or green potion cures it)', '#80ff40'); this.addEffect(p, 'poisoned', 6); }
     const ts = TILE_SLOP[t];
     if (ts?.step) {   // mushrooms only grow in caves
       if (ts.msg) this.log(ts.msg, '#c0ff80');
@@ -669,8 +672,8 @@ export class Game {
   // ---- save / load: the world regenerates from the seed; only changed state is stored ----
   toSave(): string {
     const maps = [...this.maps.values()].map(m => ({ id: m.id, tiles: packTiles(m.tiles), seen: packBits(m.seen), entities: m.entities, items: m.items, decals: m.decals, exitUp: m.exitUp }));
-    const { seed, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, player, choices, cooldowns, lastAte, rep, quests, questCounts, shopState, skills, main } = this;
-    return JSON.stringify({ v: 6, hunger: 1, main, seed, known: [...this.known], skills, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], quests, questCounts, shopState, messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|Art: DawnLike|No sprite atlas)/.test(m.text)).slice(-30), maps });
+    const { seed, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, player, choices, cooldowns, lastAte, rep, quests, questCounts, shopState, skills, main, tips } = this;
+    return JSON.stringify({ v: 6, hunger: 1, main, tips, seed, known: [...this.known], skills, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], quests, questCounts, shopState, messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|Art: DawnLike|No sprite atlas)/.test(m.text)).slice(-30), maps });
   }
 
   static fromSave(json: string): Game {
@@ -700,7 +703,8 @@ export class Game {
     for (const k of ['player', 'level', 'xp', 'gold', 'turn', 'inv', 'weapon', 'armor', 'shield', 'amulet', 'torchTurns', 'kills', 'messages', 'choices', 'cooldowns', 'lastAte'] as const) if (s[k] !== undefined) (g as any)[k] = s[k];
     const p = g.player;
     p.effects ??= []; p.mutations ??= []; p.slop ??= 0; delete (p as any).hostile;
-    if (s.main) g.main = s.main; else migrateStory(g);   // saves from before the main questline
+    g.tips = s.tips ?? veteranTips();
+    if (s.main) g.main = { ...newMain(), ...s.main }; else migrateStory(g);   // saves from before the main questline
     storyLevels(g);
     if (!s.hunger) g.lastAte = Math.max(g.lastAte ?? 0, g.turn - 200);   // saves from before the hunger clock (v0.7.1) start fed
     if (s.v === 1 && s.poison > 0) p.effects.push({ id: 'poisoned', turns: s.poison, mag: 1 });   // v1 migration

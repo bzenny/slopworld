@@ -2,6 +2,7 @@
 import { CREATURES, EFFECTS, FX, ITEMS, MUTATIONS, RECIPES, SKILLS, TILES } from './defs';
 import { Game } from './game';
 import { factLine, rulerFacts } from './lore';
+import { currentTip } from './tips';
 import { mainGoal, mainRows, wrap } from './story';
 import { activeQuests, buyList, giverMarker, optionLabel, QUESTS, questProgress, sellList, targetText, who } from './talk';
 
@@ -58,7 +59,7 @@ export async function loadAtlas(): Promise<number> {
   } catch { return 0; }
 }
 
-export type Overlay = null | 'inv' | 'help' | 'map' | 'rep' | 'journal' | 'craft' | 'credits';
+export type Overlay = null | 'intro' | 'inv' | 'help' | 'map' | 'rep' | 'journal' | 'craft' | 'credits';
 const GOLD = '#ffd060';   // relic names
 
 export class Renderer {
@@ -152,6 +153,8 @@ export class Renderer {
     c.restore();
     this.sidebar(g, viewW, H);
     this.log(g, viewH, viewW);
+    if (!this.overlay && !g.pendingChoice && !g.dead && !g.won) this.tipBox(g, viewW);
+    if (this.overlay === 'intro') this.intro(g);
     if (this.overlay === 'inv') this.inventory(g);
     if (this.overlay === 'help') this.help();
     if (this.overlay === 'credits') this.credits();
@@ -181,6 +184,42 @@ export class Renderer {
     const c = this.ctx, k = r * 0.12; c.fillStyle = color; c.beginPath(); c.moveTo(x, y - r);
     for (const [cx, cy, ex, ey] of [[k, -k, r, 0], [k, k, 0, r], [-k, k, -r, 0], [-k, -k, 0, -r]]) c.quadraticCurveTo(x + cx, y + cy, x + ex, y + ey);
     c.fill();
+  }
+
+  private tipBox(g: Game, viewW: number) {
+    const t = currentTip(g); if (!t) return;
+    const rows = wrap(t, 74), w = Math.min(viewW - 20, 650), h = 34 + rows.length * 19, x = (viewW - w) >> 1, y = this.hint ? 34 : 10, c = this.ctx;
+    c.fillStyle = 'rgba(3,13,29,0.94)'; c.fillRect(x, y, w, h); c.strokeStyle = '#ffb743'; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, w, h);
+    rows.forEach((l, k) => this.text(l, x + 14, y + 10 + k * 19, '#fff2d8', 14));
+    this.text('Enter closes', x + w - 12, y + h - 17, '#8a93a0', 11, 'right');
+  }
+
+  introPage = 0;
+  static readonly INTRO_PAGES = 4;
+  /** The opening: three story pages and the first job, with this world's own names. */
+  private intro(g: Game) {
+    const c = this.ctx, W = this.canvas.width, H = this.canvas.height, cap = g.continent.cities.find(x => x.capital)!, chief = g.continent.overworld.entities.find(e => e.captain)?.name ?? 'The captain';
+    const n = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'][g.continent.cities.length] ?? 'Many';
+    const pages: { art: string[]; lines: string[] }[] = [
+      { art: ['city_wall', 'statue', 'city_wall'], lines: [`${n} walled cities stand on ${g.continent.name}.`, 'Under every one of them, something green is rising.'] },
+      { art: ['slime', 'giant_rat', 'cultist'], lines: ['People call it slop.', 'It gets into the drains, then the rats, then whoever goes down there.', 'It changes what it touches. It will change you.'] },
+      { art: ['player', 'guard'], lines: [`You came to ${cap.name} this morning with a dagger, two rations and no work.`, `${chief} of the city guard is hiring. Nobody else wants the job.`] },
+      { art: ['guard', 'sewer_grate', 'rat'], lines: ['YOUR FIRST JOB', `1. Walk into ${chief}, right beside you, to talk.`, '2. Follow the gold star on your map (m) to the sewer grate, and step on it.', '3. Kill five of the things living down there. Walk into them to attack.', `4. Hurt or poisoned? Press i and use a salve. ${chief} has more.`, '5. Climb back up and report to be paid.'] },
+    ];
+    const p = pages[Math.min(this.introPage, pages.length - 1)], s = 96;
+    c.fillStyle = '#030d1d'; c.fillRect(0, 0, W, H);
+    const list = p.lines.length > 4, y0 = (H >> 1) - (list ? 210 : 150), x0 = (W - p.art.length * (s + 24) + 24) / 2;
+    p.art.forEach((id, k) => {
+      const f = atlas.get(id), x = x0 + k * (s + 24);
+      if (f) c.drawImage(f[this.frame % f.length], x, y0, s, s);
+      else this.text((CREATURES[id] ?? TILES[id])?.glyph ?? '', x + s / 2, y0 + 10, '#8fdc5a', 64, 'center');
+    });
+    let y = y0 + s + 44;
+    for (const l of p.lines) for (const r of wrap(l, Math.max(30, Math.floor((W - 80) / 10.5)))) {
+      const head = l === 'YOUR FIRST JOB';
+      this.text(r, list && !head ? Math.max(30, W / 2 - 350) : W / 2, y, head ? '#ffb743' : '#fff2d8', head ? 20 : 17, list && !head ? 'left' : 'center'); y += 32;
+    }
+    this.text(`${this.introPage + 1}/${pages.length}   ${this.introPage + 1 < pages.length ? 'Any key: next      Esc: skip' : 'Any key: begin'}`, W / 2, H - 50, '#8a93a0', 14, 'center');
   }
 
   private victory(g: Game) {
@@ -311,6 +350,8 @@ export class Renderer {
       'Skills: each level from 2 offers 1 of 3 skills (a/b/c).',
       'Unknown potions and scrolls are learned by use or identify.',
       '',
+      'SLUDGE can poison you at each step. Cross fast, rest on clean floor.',
+      'A salve or green potion cures it; g scoops up the sludge under you.',
       'SLOP: sludge, slimes and cave mushrooms fill your slop meter.',
       'Every 20% you mutate: pick one of three (a/b/c). From 40%',
       'on, one offer is a stronger deal that comes with a defect.',
@@ -318,12 +359,12 @@ export class Renderer {
       '',
       'Sewers lie under city grates; catacombs under church crypts.',
       'Barrows and tunnels dot the wilds; caves hide in the mountains.',
-      'The gold line in the sidebar, and the star on the map, show where to go.',
+      'Gold line in the sidebar, gold star on the map: your current goal.',
       '',
-      'Credits: c (here) or Shift+C anywhere.',
+      'Credits: c (here) or Shift+C anywhere. o (here): the opening again.',
     ];
-    const [x, y] = this.panel(620, 60 + lines.length * 22, 'Help');
-    lines.forEach((l, k) => this.text(l, x + 20, y + 44 + k * 22, '#ddd', 14));
+    const [x, y] = this.panel(620, 56 + lines.length * 19, 'Help');
+    lines.forEach((l, k) => this.text(l, x + 20, y + 42 + k * 19, '#ddd', 14));
   }
 
   private credits() {

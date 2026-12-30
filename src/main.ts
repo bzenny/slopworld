@@ -1,6 +1,7 @@
 // Boot + input. Seed from ?seed=N (random otherwise, written back to the URL so it is reproducible).
 import { Cmd, Game } from './game';
 import { loadAtlas, Renderer } from './render';
+import { closeTip } from './tips';
 
 const params = new URLSearchParams(location.search);
 const SAVE_KEY = 'slopworld_save';
@@ -15,9 +16,11 @@ if (!Number.isFinite(seed) || seed <= 0) {
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const r = new Renderer(canvas);
-let game: Game;
-try { game = saved && savedSeed === seed ? Game.fromSave(saved) : new Game(seed); }
-catch { localStorage.removeItem(SAVE_KEY); game = new Game(seed); }
+let game: Game, fresh = false;
+try { game = saved && savedSeed === seed ? Game.fromSave(saved) : (fresh = true, new Game(seed)); }
+catch { localStorage.removeItem(SAVE_KEY); game = new Game(seed); fresh = true; }
+const INTRO_KEY = 'slopworld_intro';   // the opening plays once per browser; help (?) then o shows it again
+if (fresh && !localStorage.getItem(INTRO_KEY)) r.overlay = 'intro';
 const save = () => { if (game.dead || game.won) localStorage.removeItem(SAVE_KEY); else localStorage.setItem(SAVE_KEY, game.toSave()); };
 addEventListener('beforeunload', save);
 (window as any).game = game; (window as any).renderer = r; // handy for play-testing and screenshots in the console
@@ -67,11 +70,18 @@ addEventListener('keydown', ev => {
     }
     ev.preventDefault(); r.draw(game); return;
   }
+  if (r.overlay === 'intro') {
+    if (['Shift', 'CapsLock'].includes(key)) return;
+    if (key === 'Escape' || ++r.introPage >= Renderer.INTRO_PAGES) { r.overlay = null; r.introPage = 0; localStorage.setItem(INTRO_KEY, '1'); }
+    ev.preventDefault(); r.draw(game); return;
+  }
+  if (key === 'Enter' && !r.overlay) { closeTip(game); ev.preventDefault(); r.draw(game); return; }
   if (r.overlay) {
     if (r.overlay === 'journal' && key === 'Tab') r.journalTab = r.journalTab === 'main' ? 'quests' : r.journalTab === 'quests' ? 'lore' : 'main';
     else if (r.overlay === 'inv' && /^[a-z]$/.test(key)) { game.act({ t: 'use', index: key.charCodeAt(0) - 97 }); r.overlay = null; }
     else if (r.overlay === 'craft' && /^[a-w]$/.test(key)) { if (game.act({ t: 'craft', index: key.charCodeAt(0) - 97 })) { r.fxFrame = r.frame; r.overlay = null; } }
     else if (r.overlay === 'help' && key === 'c') r.overlay = 'credits';
+    else if (r.overlay === 'help' && key === 'o') { r.overlay = 'intro'; r.introPage = 0; }
     else if (key === 'Escape' || key === r.overlay[0] || key === '?' || key === 'i' || key === 'm' || key === 'v' || key === 'q' || key === 'x') r.overlay = null;
     ev.preventDefault(); r.draw(game); return;
   }

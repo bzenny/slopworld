@@ -7,7 +7,7 @@ import { bookLore, compass, gravestoneLore, relicLine, rumourLore, statueLore } 
 import { generateLevel, MAX_DEPTH } from '../src/dungeon';
 import { Choice, Game } from '../src/game';
 import { bfs, DIRS8 } from '../src/rng';
-import { clueTunnel, greatCave, NEST, sealer } from '../src/story';
+import { bootsRumour, hasBoots, wardenCrypt, clueTunnel, greatCave, NEST, sealer } from '../src/story';
 import { generateWorld } from '../src/world';
 import { buyList, buyPrice, DISLIKED_LINES, giverCity, giverMarker, QUESTS, questOffer, sellList, stockList, SHOP_TIERS, buy as shopBuy, sell as shopSell } from '../src/talk';
 
@@ -910,10 +910,15 @@ if (failures) throw new Error(`SIM FAILED: ${failures} check(s)`);
     const cave = greatCave(g)!, tun = clueTunnel(g)!, tomb = sealer(g)!.tomb, cap = ow.entities.find(e => e.captain)!;
     const targets = [cave, tun, g.continent.entrances.find(e => e.id === tomb)!].every(e => reach[e.y * ow.w + e.x] >= 0);
     const locked = !enter(cave.id) && g.map === ow;
-    p.slop = 15; g.main.kills = NEST;
-    const steps = [targets, locked, talkTo(cap, 'main_report') && g.main.step === 2 && g.inv.some(s => s.id === 'chain_armor'),
+    const hinted = g.main.boots === 0 && !bootsRumour(g, ow.entities.find(e => e.kind === 'townsfolk')!); p.slop = 15; g.main.kills = NEST;
+    const steps = [hinted, targets, locked, talkTo(cap, 'main_report') && g.main.step === 2 && g.inv.some(s => s.id === 'chain_armor'),
       talkTo(ow.entities.find(e => e.kind === 'priest' && e.faction === 'town:0')!, 'main_priest') && p.slop === 0,
       enter(tun.id) && grab('ledger') && g.main.step === 3, !enter(cave.id)];
+    const wc = wardenCrypt(g)!, local = ow.entities.find(e => e.kind === 'townsfolk' && e.faction === `town:${wc.id.split('_')[1]}`)!;
+    const wreach = reach[wc.y * ow.w + wc.x] >= 0, told = !!bootsRumour(g, local) && g.main.boots === 2;
+    steps.push(wreach, told, enter(wc.id) && grab('warden_boots') && hasBoots(g));
+    p.effects = []; for (let i = 0; i < 40; i++) { g.map.tiles[p.y * g.map.w + p.x + 1] = g.map.tiles[p.y * g.map.w + p.x] = 'sewer_sludge'; g.map.entities = []; g.act({ t: 'move', dx: i % 2 ? -1 : 1, dy: 0 }); g.choices.length = 0; }
+    steps.push(!g.hasEffect(p, 'poisoned'));
     const back = Game.fromSave(g.toSave()); steps.push(back.main.step === 3 && back.main.cleansed && back.main.placed.includes('ledger'));
     steps.push(enter(tomb) && grab('seal') && (g.main.step as number) === 4, enter(cave.id) && !g.inv.some(s => s.id === 'seal'));
     for (let d = 1; d < 3; d++) { [p.x, p.y] = g.map.down!; g.descend(); }
