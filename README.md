@@ -93,6 +93,7 @@ npm run dev        # http://127.0.0.1:5317/?seed=42
 
 - **Art:** DawnLike 16x16 Universal Rogue-like Tileset v1.81 by **DragonDePlatino**, palette by **DawnBringer**. Licensed CC-BY 4.0. Full details are in [`public/assets/CREDITS.md`](public/assets/CREDITS.md).
 - **Libraries:** [rot.js](https://github.com/ondras/rot.js) (BSD-3-Clause) and [tracery-grammar](https://github.com/v21/tracery) (ISC).
+- **SlopWorld is a [Last Star Shining Studio](https://last-star-shining.chaplainhogan.workers.dev) (LS³) production.**
 - **Programmed by** Claude Code. **Driven by** Thomas Hogan. **Initiated under** Kitworth.Studio.
 
 ## Creation notes

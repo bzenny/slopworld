@@ -4,6 +4,8 @@ import { CREATURES, Entity, GameMap, ITEMS, walkable } from './defs';
 import { levelId } from './dungeon';
 import type { Choice, Game } from './game';
 import { compass, distWord } from './lore';
+import { captainReady, captainReward, captainTalk, priestReady, priestTalk, storyMarker } from './story';
+import { sighting } from './traces';
 import { bfs, chance, hashSeed, int, pick, RNG, withSeed } from './rng';
 
 // ---------------------------------------------------------------- dialogue
@@ -20,6 +22,11 @@ const talkable = (e: Entity) => !!e.faction && (e.faction.startsWith('town:') ||
 
 /** Options per role, shown in this order (role options first, then `any`, then Bye). */
 export const DIALOGUE: Record<string, TalkOption[]> = {
+  captain: [
+    { id: 'main_report', label: 'The nest is dead', when: captainReady, run: captainReward },
+    { id: 'main_about', label: 'About the trouble below', when: (g, e) => !captainReady(g, e), run: captainTalk },
+  ],
+  story_priest: [{ id: 'main_priest', label: 'The captain sent me', when: priestReady, run: priestTalk }],
   merchant: [{ id: 'trade', label: 'Trade', when: (g, e) => !!shopTier(g, e), run: (g, e) => { g.choices.unshift({ kind: 'trade', uid: e.uid, mode: 'buy' }); } }],
   priest: [{
     id: 'cleanse', label: g => `Cleanse (${10 * (g.player.slop ?? 0)} gold)`, when: g => (g.player.slop ?? 0) > 0,
@@ -43,13 +50,15 @@ export const DIALOGUE: Record<string, TalkOption[]> = {
 };
 const BYE: TalkOption = { id: 'bye', label: 'Bye', run: () => {} };
 /** Options a Disliked or shunning speaker still offers. */
-const BUSINESS = ['turnin', 'handover', 'keep', 'cleanse'];
+const BUSINESS = ['main_report', 'main_priest', 'turnin', 'handover', 'keep', 'cleanse'];
 const allOptions = () => [...Object.values(DIALOGUE).flat(), BYE];
 export const optionById = (id: string) => allOptions().find(o => o.id === id);
 export const optionLabel = (g: Game, e: Entity | undefined, id: string) => { const o = optionById(id); return !o ? id : typeof o.label === 'string' ? o.label : e ? o.label(g, e) : id; };
 
 function roles(e: Entity): string[] {
   const r: string[] = [];
+  if (e.captain) r.push('captain');
+  if (e.kind === 'priest') r.push('story_priest');
   if (e.kind === 'merchant') r.push('merchant');
   if (e.kind === 'priest') r.push('priest');
   if (e.giver) r.push('giver');
@@ -58,6 +67,7 @@ function roles(e: Entity): string[] {
 }
 /** 'Oswin the townsperson' / 'the merchant'. */
 export function who(e: Entity, cap = false): string {
+  if (e.captain && e.name) return e.name;
   const s = e.name ? `${e.name} the ${CREATURES[e.kind]?.name ?? e.kind}` : `the ${CREATURES[e.kind]?.name ?? e.kind}`;
   return cap ? s[0].toUpperCase() + s.slice(1) : s;
 }
@@ -100,6 +110,7 @@ function rumourOption(g: Game, e: Entity) {
   if (!RATS.includes(e.kind)) {
     const l = g.rumour(e);
     g.read({ text: `${who(e, true)} says: "${l.text}"`, facts: l.facts }, '#e0d0a0');
+    const s = sighting(g, e); if (s) g.log(s, '#e0d0a0');
     return;
   }
   const ow = g.continent.overworld, [px, py] = surfacePos(g);
@@ -265,6 +276,7 @@ export function questOffer(g: Game, city: number): Quest | null {
 }
 /** '!' offer waiting, '?' ready to turn in, null otherwise. */
 export function giverMarker(g: Game, e: Entity): '!' | '?' | null {
+  const s = storyMarker(g, e); if (s) return s;
   if (!e.giver) return null;
   const q = activeFor(g, giverCity(e));
   if (q) return questReady(g, q) ? '?' : null;

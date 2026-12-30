@@ -55,7 +55,7 @@ Policies change, so re-read itch.io's current AI disclosure wording on the uploa
 >
 > **Controls:** arrows, WASD, vi keys or the numpad to move · bump to attack · `c` talk · `i` inventory · `?` help
 >
-> *Programmed by Claude Code. Driven by Thomas Hogan. Initiated under Kitworth.Studio.*
+> *A Last Star Shining Studio (LS³) production. Programmed by Claude Code. Driven by Thomas Hogan. Initiated under Kitworth.Studio.*
 > *Art: DawnLike by DragonDePlatino, palette by DawnBringer (CC-BY 4.0).*
 
 **Images:**

@@ -243,6 +243,7 @@ export interface Entity {
   name?: string;        // v5: quest-givers and lost people have names
   giver?: boolean; lost?: boolean; follower?: boolean;   // v5 quest flags
   joined?: boolean;     // v5: joined this cultist's rite
+  captain?: boolean;    // main questline: the capital's captain (story.ts)
 }
 export interface FloorItem { id: string; x: number; y: number; qty: number; }
 export interface Rect { x: number; y: number; w: number; h: number; }

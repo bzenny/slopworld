@@ -5,6 +5,8 @@ import { generateLevel, levelId, MAX_DEPTH } from './dungeon';
 import { bookLore, compass, factLine, gravestoneLore, Lore, relicLine, rulerFacts, rumourLore, statueLore } from './lore';
 import { bfs, chance, DIRS8, hashSeed, int, pick, RNG, weighted, withSeed } from './rng';
 import { generateWorld } from './world';
+import { mayEnter, MainQuest, migrateStory, newMain, startStory, storyKill, storyLevels, storyPickup } from './story';
+import { blankStone, posts, STONE, Traces, tracesUpdate } from './traces';
 import { assignGivers, onKill, onLevel, openTalk, Quest, questsUpdate, resolveTalk, ShopState } from './talk';
 
 export type Cmd =
@@ -45,6 +47,10 @@ export class Game {
   messages: Msg[] = [];
   visible = new Set<number>();
   dead = false; killedBy = '';
+  won = false;                                // the Axolotl King is dead: the run is over
+  main: MainQuest = newMain();
+  traces: Traces = { gone: [] };
+  posts: number[] = [];                       // from the seed, not saved
   kills = 0;
   fx: number[] = [];   // tile indices hit this turn (render flashes them)
   choices: Choice[] = [];                     // queued overlays; game time pauses while any is open
@@ -86,6 +92,8 @@ export class Game {
     this.log('Sewers lie beneath the grates, catacombs below the church. Press ? for help.', '#c0c0c0');
     this.checkTiers(true);
     assignGivers(this);
+    startStory(this);
+    this.posts = posts(this);
     this.computeFov();
   }
 
@@ -486,7 +494,7 @@ export class Game {
 
   /** Returns true if the command consumed a turn. */
   act(cmd: Cmd): boolean {
-    if (this.dead) return false;
+    if (this.dead || this.won) return false;
     if (cmd.t === 'choose') { this.resolveChoice(cmd.index); this.checkTiers(); questsUpdate(this); return false; }
     if (this.choices.length) return false;   // overlay open: time is paused
     this.fx = [];
@@ -511,9 +519,10 @@ export class Game {
       case 'use': took = this.useItem(cmd.index); break;
       case 'craft': took = this.craft(cmd.index); break;
     }
-    if (took) this.endTurn();
+    if (took && !this.won) this.endTurn();
     this.checkTiers();
     questsUpdate(this);
+    tracesUpdate(this);
     return took;
   }
 
@@ -545,7 +554,7 @@ export class Game {
     if (!target) this.lastBumpTalk = -1;
     if (target) {
       if (this.isHostile(target)) { this.attack(p, target); return true; }
-      if ((target.kind === 'merchant' || target.kind === 'priest' || target.giver) && this.lastBumpTalk !== target.uid) {   // v5: bump to talk (free)
+      if ((target.kind === 'merchant' || target.kind === 'priest' || target.captain || target.giver) && this.lastBumpTalk !== target.uid) {   // v5: bump to talk (free)
         this.lastBumpTalk = target.uid; openTalk(this, target); return false;   // bumping the same person again swaps (play-test v0.7.1: talkers blocked lanes)
       }
       this.lastBumpTalk = -1;
@@ -571,7 +580,8 @@ export class Game {
     }
     if (t === 'ow_gravestone' || t === 'statue') {   // lore: bump to read (free)
       const c = this.continent;
-      if (c.history?.rulers.length) this.read(t === 'statue' ? statueLore(c.history, c.cities, nx, ny) : gravestoneLore(c.history, c.cities, c.entrances, nx, ny));
+      if (t === 'ow_gravestone' && blankStone(this, nx, ny)) this.log(STONE, '#ffb743');
+      else if (c.history?.rulers.length) this.read(t === 'statue' ? statueLore(c.history, c.cities, nx, ny) : gravestoneLore(c.history, c.cities, c.entrances, nx, ny));
       return false;
     }
     if (!this.playerCanWalk(t)) { return false; }
@@ -627,6 +637,7 @@ export class Game {
     const act = this.actors.get(d); if (act) { this.sched.remove(act); this.actors.delete(d); }
     this.decal(d.x, d.y, BONY.has(d.kind) ? 'bones' : SPLAT.has(d.kind) ? 'blood' : 'corpse');
     onKill(this, d, byPlayer);
+    storyKill(this, d, byPlayer);
     if (!byPlayer) return;
     this.kills++;
     if (f) {   // reputation: the victim's kin, the Crown for town folk, a bounty for hostile wild things
@@ -661,8 +672,8 @@ export class Game {
   // ---- save / load: the world regenerates from the seed; only changed state is stored ----
   toSave(): string {
     const maps = [...this.maps.values()].map(m => ({ id: m.id, tiles: packTiles(m.tiles), seen: packBits(m.seen), entities: m.entities, items: m.items, decals: m.decals, exitUp: m.exitUp }));
-    const { seed, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, player, choices, cooldowns, lastAte, rep, quests, questCounts, shopState, skills } = this;
-    return JSON.stringify({ v: 6, hunger: 1, seed, known: [...this.known], skills, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], quests, questCounts, shopState, messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|Art: DawnLike|No sprite atlas)/.test(m.text)).slice(-30), maps });
+    const { seed, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, player, choices, cooldowns, lastAte, rep, quests, questCounts, shopState, skills, main, traces } = this;
+    return JSON.stringify({ v: 6, hunger: 1, main, traces, seed, known: [...this.known], skills, mapId: this.map.id, player, level, xp, gold, turn, inv, weapon, armor, shield, amulet, torchTurns, kills, choices, cooldowns, lastAte, rep, met: [...this.met], lore: [...this.lore], quests, questCounts, shopState, messages: this.messages.filter(m => !/^(Game loaded|Loaded \d+ sprites|Art: DawnLike|No sprite atlas)/.test(m.text)).slice(-30), maps });
   }
 
   static fromSave(json: string): Game {
@@ -692,6 +703,9 @@ export class Game {
     for (const k of ['player', 'level', 'xp', 'gold', 'turn', 'inv', 'weapon', 'armor', 'shield', 'amulet', 'torchTurns', 'kills', 'messages', 'choices', 'cooldowns', 'lastAte'] as const) if (s[k] !== undefined) (g as any)[k] = s[k];
     const p = g.player;
     p.effects ??= []; p.mutations ??= []; p.slop ??= 0; delete (p as any).hostile;
+    if (s.traces) g.traces = s.traces;
+    if (s.main) g.main = s.main; else migrateStory(g);   // saves from before the main questline
+    storyLevels(g);
     if (!s.hunger) g.lastAte = Math.max(g.lastAte ?? 0, g.turn - 200);   // saves from before the hunger clock (v0.7.1) start fed
     if (s.v === 1 && s.poison > 0) p.effects.push({ id: 'poisoned', turns: s.poison, mag: 1 });   // v1 migration
     g.map = g.maps.get(s.mapId)!;
@@ -709,6 +723,7 @@ export class Game {
       const ent = this.continent.entrances.find(e => e.id === entId)!;
       lvl = generateLevel(this.seed, ent, depth, this.map.continentId, this.continent.history);
       this.maps.set(id, lvl);
+      storyLevels(this);
       onLevel(this, lvl);   // v5: a lost person may be waiting here
     }
     return lvl;
@@ -736,6 +751,7 @@ export class Game {
     if (m.theme === 'overworld') {
       const entId = m.links.get(idx);
       if (!entId) { this.log('There is no way down here.', '#808080'); return false; }
+      if (!mayEnter(this, entId)) return false;
       const lvl = this.getLevel(entId, 1);
       lvl.exitUp = { mapId: m.id, x: p.x, y: p.y };
       this.moveTo(lvl, lvl.up![0], lvl.up![1]);
@@ -783,6 +799,7 @@ export class Game {
       const rid = ITEMS[it.id].relic;
       if (rid !== undefined && this.continent.history) this.read({ text: `You hold ${ITEMS[it.id].name}. ${relicLine(this.hist, this.continent.cities, rid)}`, facts: [`r${rid}:relic`] }, '#ffd060');
       else this.log(`You pick up ${it.id === 'gold' ? it.qty + ' ' : ''}${this.itemName(it.id)}.`, '#e0e0a0');
+      storyPickup(this, it.id);
       const kind = ITEMS[it.id].kind;   // v6: herbalism knows potions, tomb-lore knows scrolls
       if ((kind === 'potion' && this.skill('herbalism')) || (kind === 'scroll' && this.skill('tomblore'))) this.identify(it.id);
     }
@@ -855,7 +872,7 @@ export class Game {
     const dist = Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y));
     if (!this.isHostile(e)) {
       if (e.follower) { if (dist > 1) this.stepToward(e, p.x, p.y); }   // v5: followers keep up
-      else if (!e.lost && chance(0.4)) this.wander(e);                // the lost wait to be found
+      else if (!e.lost && !e.captain && chance(0.4)) this.wander(e);                // the lost wait to be found
       return;
     }
     if (dist > 1) {   // v5: anything hostile next to a follower (and not to you) goes for them

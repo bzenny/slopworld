@@ -2,6 +2,8 @@
 import { CREATURES, EFFECTS, FX, ITEMS, MUTATIONS, RECIPES, SKILLS, TILES } from './defs';
 import { Game } from './game';
 import { factLine, rulerFacts } from './lore';
+import { mainGoal, mainRows, wrap } from './story';
+import { watcher } from './traces';
 import { activeQuests, buyList, giverMarker, optionLabel, QUESTS, questProgress, sellList, targetText, who } from './talk';
 
 const TS = 16, SCALE = 2, CELL = TS * SCALE;
@@ -67,7 +69,7 @@ export class Renderer {
   fxFrame = -1;   // hit flash shows only until the next animation tick
   overlay: Overlay = null;
   hint: string | null = null;   // prompt line (e.g. aiming acid spit)
-  journalTab: 'lore' | 'quests' = 'lore';   // Tab switches inside the journal
+  journalTab: 'main' | 'quests' | 'lore' = 'main';   // Tab switches inside the journal
   constructor(public canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
   }
@@ -137,6 +139,8 @@ export class Renderer {
       c.globalAlpha = g.visible.has(i) ? 0.85 : 0.35; this.thing(m.decals[k], x * CELL, y * CELL, m.tiles[i]); c.globalAlpha = 1;
     }
     for (const it of m.items) if (vis(it.x, it.y)) this.thing(it.id, (it.x - cx) * CELL, (it.y - cy) * CELL, m.tiles[it.y * m.w + it.x], undefined, g.itemLook(it.id));
+    const far = watcher(g);
+    if (far !== null) this.figure((far % m.w - cx) * CELL, (((far / m.w) | 0) - cy) * CELL);
     for (const e of m.entities) if (!vis(e.x, e.y) && g.senses(e)) { c.globalAlpha = 0.5; this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL); c.globalAlpha = 1; }
     for (const e of m.entities) if (vis(e.x, e.y)) {
       this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL, m.tiles[e.y * m.w + e.x]);
@@ -159,6 +163,42 @@ export class Renderer {
     if (this.hint) { c.fillStyle = 'rgba(0,0,0,0.75)'; c.fillRect(0, 0, viewW, 26); this.text(this.hint, viewW / 2, 6, '#d0ff40', 15, 'center'); }
     if (g.pendingChoice) this.choice(g);
     if (g.dead) this.death(g);
+    else if (g.won) this.victory(g);
+  }
+
+  /** A hooded figure, seen from a long way off. */
+  private figure(px: number, py: number) {
+    const c = this.ctx, u = CELL / 24, sway = this.frame % 2 ? u : 0;
+    const shape = (col: string, pts: number[][]) => { c.fillStyle = col; c.beginPath(); pts.forEach(([x, y], k) => k ? c.lineTo(px + x * u, py + y * u) : c.moveTo(px + x * u, py + y * u)); c.closePath(); c.fill(); };
+    shape('#030d1d', [[12, 3], [17, 7], [17, 22], [8, 22], [2 - sway / u, 20], [8, 10]]);          // dark outline
+    shape('#fff2d8', [[12, 4], [15, 7], [12, 11], [10, 21], [3 - sway / u, 19], [9, 10]]);         // wind-blown cloak
+    shape('#284661', [[12, 11], [16, 9], [16, 21], [10, 21]]);                                     // body in shadow
+    shape('#030d1d', [[13, 6], [15.5, 7.5], [15, 10], [12.5, 10]]);                                // the hood is empty
+    this.star(px + 21 * u, py + 9 * u, 3.5 * u);
+  }
+  private star(x: number, y: number, r: number, color = '#ffb743') {
+    const c = this.ctx, k = r * 0.12; c.fillStyle = color; c.beginPath(); c.moveTo(x, y - r);
+    for (const [cx, cy, ex, ey] of [[k, -k, r, 0], [k, k, 0, r], [-k, k, -r, 0], [-k, -k, 0, -r]]) c.quadraticCurveTo(x + cx, y + cy, x + ex, y + ey);
+    c.fill();
+  }
+
+  private victory(g: Game) {
+    const names = (ids: string[]) => ids.length ? ids.join(', ') : 'none';
+    const rows: [string, string][] = [
+      ['The Axolotl King is dead. The slop has no spring.', '#ff80c0'], ['', ''],
+      [`Level ${g.level}, ${g.kills} kills, ${g.turn} turns, ${g.gold} gold`, '#ddd'],
+      ...wrap(`Mutations: ${names((g.player.mutations ?? []).map(id => MUTATIONS[id]?.name ?? id))}`, 66).map((l): [string, string] => [l, '#8fdc5a']),
+      ...wrap(`Skills: ${g.skillLine() || 'none'}`, 66).map((l): [string, string] => [l, '#80d0ff']),
+      ...wrap(`Relics: ${names(g.inv.filter(s => ITEMS[s.id]?.relic !== undefined).map(s => ITEMS[s.id].name))}`, 66).map((l): [string, string] => [l, GOLD]),
+      [`Jobs done: ${g.quests.filter(q => q.status === 'done').length}    Lore: ${g.lore.size}/${g.loreTotal()}`, '#c0a870'],
+      [`${g.continent.name}, seed ${g.seed}`, '#888'],
+    ];
+    const h = 190 + rows.length * 22, [x, y] = this.panel(620, h, 'Victory');
+    rows.forEach(([t, col], k) => this.text(t, x + 310, y + 48 + k * 22, col, 14, 'center'));
+    const by = y + 62 + rows.length * 22;
+    this.star(x + 310, by + 16, 11);
+    this.text('Somewhere above, a lantern dims. One point of gold remains.', x + 310, by + 40, '#fff2d8', 13, 'center');
+    this.text('Press Enter for a new world', x + 310, by + 80, '#8fdc5a', 15, 'center');
   }
 
   private text(s: string, x: number, y: number, color = '#ddd', size = 14, align: CanvasTextAlign = 'left') {
@@ -200,6 +240,8 @@ export class Renderer {
     }
     if (g.torchTurns > 0) line(`Torch: ${g.torchTurns}`, '#ffb040', 12);
     for (const f of g.map.entities) if (f.follower && f.hp > 0) line(`Following: ${f.name ?? 'someone'} (${f.hp})`, '#e0d0a0', 12);
+    const goal = mainGoal(g);
+    if (goal) wrap(`\u25b8 ${goal.text}`, 33).forEach(l => line(l, '#ffb743', 12));
     for (const q of activeQuests(g)) line(`\u25ba ${QUESTS[q.tpl].short(g, q)}`.slice(0, 32), '#ffe080', 12);
     y += 10;
     line('i inv  g get  m map  q journal', '#777', 12);
@@ -263,7 +305,7 @@ export class Renderer {
       '  giver (yellow !) talks too. Pick a lettered option, Esc = bye.',
       'Trade: talk to a merchant. Tab = Buy/Sell, letter = 1 item, Esc back.',
       'Reputation: v   (factions you have met, by tier)',
-      'Journal: q   (Tab: Lore / Quests). Up to 3 jobs at once; green ? = done.',
+      'Journal: q   (Tab: Main / Jobs / Lore). Up to 3 jobs; green ? = done.',
       'Craft: x   (letter = make a recipe; g on sludge bottles a slop jar)',
       'Skills: each level from 2 offers 1 of 3 skills (a/b/c).',
       'Unknown potions and scrolls are learned by use or identify.',
@@ -275,7 +317,7 @@ export class Renderer {
       '',
       'Sewers lie under city grates; catacombs under church crypts.',
       'Barrows and tunnels dot the wilds; caves hide in the mountains.',
-      'Somewhere in the Great Cave waits the Axolotl King.',
+      'The gold line in the sidebar, and the star on the map, show where to go.',
       '',
       'Credits: c (here) or Shift+C anywhere.',
     ];
@@ -286,7 +328,9 @@ export class Renderer {
   private credits() {
     const rows: [string, string, number][] = [
       ['SlopWorld', GOLD, 18],
-      ['A procedural roguelike. Code: github.com/bzenny/slopworld', '#aaa', 13],
+      ['A Last Star Shining Studio (LS\u00b3) production', '#ffb743', 15],
+      ['Everything is connected. Unfortunately.', '#fff2d8', 13],
+      ['Code: github.com/bzenny/slopworld', '#aaa', 13],
       ['', '', 0],
       ['Art', '#8fdc5a', 15],
       ['DawnLike 16x16 Universal Rogue-like Tileset v1.81', '#ddd', 14],
@@ -313,8 +357,8 @@ export class Renderer {
       ['', '', 0],
       ['Esc closes', '#777', 12],
     ];
-    const [x, y] = this.panel(620, 60 + rows.length * 22, 'Credits');
-    rows.forEach(([t, c, s], k) => { if (t) this.text(t, x + 310, y + 44 + k * 22, c, s, 'center'); });
+    const [x, y] = this.panel(620, 60 + rows.length * 20, 'Credits');
+    rows.forEach(([t, c, s], k) => { if (t) this.text(t, x + 310, y + 44 + k * 20, c, s, 'center'); });
   }
 
   private choice(g: Game) {
@@ -413,6 +457,7 @@ export class Renderer {
   }
 
   private journal(g: Game) {
+    if (this.journalTab === 'main') { this.mainLog(g); return; }
     if (this.journalTab === 'quests') { this.questLog(g); return; }
     const h = g.continent.history, c = g.continent;
     const rows: [string, string, number][] = [];   // text, colour, indent
@@ -423,9 +468,15 @@ export class Renderer {
       for (const k of keys) rows.push([factLine(h!, c.cities, c.entrances, k), k.endsWith(':relic') ? GOLD : '#bbb', 1]);
     }
     const lh = 18, hgt = Math.min(this.canvas.height - 20, 70 + Math.max(1, rows.length) * lh);
-    const [x, y] = this.panel(620, hgt, `Journal: rulers of ${c.name}  ${g.lore.size}/${g.loreTotal()}  (Tab: quests, q / Esc)`);
+    const [x, y] = this.panel(620, hgt, `Journal: rulers of ${c.name}  ${g.lore.size}/${g.loreTotal()}  (Tab: main, q / Esc)`);
     if (!rows.length) this.text('No history is known.', x + 20, y + 46, '#888');
     rows.slice(0, Math.floor((hgt - 60) / lh)).forEach(([t, col, ind], k) => this.text(t, x + 20 + ind * 20, y + 44 + k * lh, col, ind ? 13 : 15));
+  }
+
+  private mainLog(g: Game) {
+    const rows = mainRows(g), lh = 20, hgt = 70 + rows.length * lh;
+    const [x, y] = this.panel(620, hgt, 'Journal: main quest  (Tab: jobs, q / Esc)');
+    rows.forEach(([t, col, ind], k) => this.text(t, x + 20 + ind * 16, y + 46 + k * lh, col, ind ? 12 : 15));
   }
 
   private questLog(g: Game) {
@@ -460,6 +511,8 @@ export class Renderer {
     c.globalAlpha = 1;
     for (const e of cont.entrances) if (m.seen[e.y * m.w + e.x] && !e.id.startsWith('sewer') && !e.id.startsWith('crypt')) { c.fillStyle = '#ff60ff'; c.fillRect(ox + e.x * s - 1, oy + e.y * s - 1, s + 2, s + 2); }
     for (const city of cont.cities) this.text(city.name + (city.capital ? ' ★' : ''), ox + (city.rect.x + city.rect.w / 2) * s, oy + (city.rect.y - 4) * s, '#fff', 12, 'center');
+    const goal = mainGoal(g);   // current step of the main quest
+    if (goal) { this.star(ox + goal.x * s, oy + goal.y * s, Math.max(9, s * 3), '#000'); this.star(ox + goal.x * s, oy + goal.y * s, Math.max(7, s * 2.4)); }
     let px = g.player.x, py = g.player.y;
     if (g.map !== m) { const root = g.maps.get(g.map.id.split(':')[0] + ':1'); if (root?.exitUp) { px = root.exitUp.x; py = root.exitUp.y; } }
     c.fillStyle = this.frame % 2 ? '#ff2020' : '#ffff40'; c.fillRect(ox + px * s - 2, oy + py * s - 2, s + 4, s + 4);

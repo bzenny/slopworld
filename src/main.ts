@@ -18,12 +18,20 @@ const r = new Renderer(canvas);
 let game: Game;
 try { game = saved && savedSeed === seed ? Game.fromSave(saved) : new Game(seed); }
 catch { localStorage.removeItem(SAVE_KEY); game = new Game(seed); }
-const save = () => { if (game.dead) localStorage.removeItem(SAVE_KEY); else localStorage.setItem(SAVE_KEY, game.toSave()); };
+const save = () => { if (game.dead || game.won) localStorage.removeItem(SAVE_KEY); else localStorage.setItem(SAVE_KEY, game.toSave()); };
 addEventListener('beforeunload', save);
 (window as any).game = game; (window as any).renderer = r; // handy for play-testing and screenshots in the console
 if (import.meta.env.DEV) {   // dev only: shot('name') saves the current screen to media/shots/name.png (see vite.config.ts)
   (window as any).shot = async (name: string) => { r.draw(game); const res = await fetch(`/__shot?name=${encodeURIComponent(name)}`, { method: 'POST', body: canvas.toDataURL('image/png') }); return res.ok ? `saved media/shots/${name}.png` : 'failed'; };
 }
+
+// Studio card: covers the sprite download. Any key or click skips it, and that key does nothing else.
+const card = document.getElementById('studio');
+let cardUp = !!card;
+const dropCard = () => { if (!cardUp) return; cardUp = false; card!.classList.add('out'); setTimeout(() => card!.remove(), 600); };
+addEventListener('keydown', ev => { if (cardUp && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.stopImmediatePropagation(); ev.preventDefault(); dropCard(); } });
+card?.addEventListener('click', dropCard);
+setTimeout(dropCard, 2800);
 
 const MOVES: Record<string, [number, number]> = {
   ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
@@ -37,7 +45,7 @@ let aiming: null | 'fire' | 'chat' = null;   // waiting for a direction
 addEventListener('keydown', ev => {
   const key = ev.key, code = ev.code;
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-  if (game.dead) {
+  if (game.dead || game.won) {
     if (key === 'Enter') localStorage.removeItem(SAVE_KEY), location.search = `?seed=${Math.floor(Math.random() * 1e9) + 1}`;
     return;
   }
@@ -60,7 +68,7 @@ addEventListener('keydown', ev => {
     ev.preventDefault(); r.draw(game); return;
   }
   if (r.overlay) {
-    if (r.overlay === 'journal' && key === 'Tab') r.journalTab = r.journalTab === 'lore' ? 'quests' : 'lore';
+    if (r.overlay === 'journal' && key === 'Tab') r.journalTab = r.journalTab === 'main' ? 'quests' : r.journalTab === 'quests' ? 'lore' : 'main';
     else if (r.overlay === 'inv' && /^[a-z]$/.test(key)) { game.act({ t: 'use', index: key.charCodeAt(0) - 97 }); r.overlay = null; }
     else if (r.overlay === 'craft' && /^[a-w]$/.test(key)) { if (game.act({ t: 'craft', index: key.charCodeAt(0) - 97 })) { r.fxFrame = r.frame; r.overlay = null; } }
     else if (r.overlay === 'help' && key === 'c') r.overlay = 'credits';
@@ -97,7 +105,7 @@ addEventListener('keydown', ev => {
     const before = game.map;
     if (game.act(cmd)) {
       r.fxFrame = r.frame;
-      if (game.dead || game.map !== before || game.turn % 25 === 0) save();
+      if (game.dead || game.won || game.map !== before || game.turn % 25 === 0) save();
     }
   }
   r.draw(game);
