@@ -3,7 +3,6 @@ import { CREATURES, EFFECTS, FX, ITEMS, MUTATIONS, RECIPES, SKILLS, TILES } from
 import { Game } from './game';
 import { factLine, rulerFacts } from './lore';
 import { mainGoal, mainRows, wrap } from './story';
-import { watcher } from './traces';
 import { activeQuests, buyList, giverMarker, optionLabel, QUESTS, questProgress, sellList, targetText, who } from './talk';
 
 const TS = 16, SCALE = 2, CELL = TS * SCALE;
@@ -139,8 +138,8 @@ export class Renderer {
       c.globalAlpha = g.visible.has(i) ? 0.85 : 0.35; this.thing(m.decals[k], x * CELL, y * CELL, m.tiles[i]); c.globalAlpha = 1;
     }
     for (const it of m.items) if (vis(it.x, it.y)) this.thing(it.id, (it.x - cx) * CELL, (it.y - cy) * CELL, m.tiles[it.y * m.w + it.x], undefined, g.itemLook(it.id));
-    const far = watcher(g);
-    if (far !== null) this.figure((far % m.w - cx) * CELL, (((far / m.w) | 0) - cy) * CELL);
+    const st = g.ridgeStatue;
+    if (m === g.continent.overworld && st >= 0 && m.seen[st]) { c.globalAlpha = g.visible.has(st) ? 1 : 0.4; this.figure((st % m.w - cx) * CELL, (((st / m.w) | 0) - cy) * CELL); c.globalAlpha = 1; }
     for (const e of m.entities) if (!vis(e.x, e.y) && g.senses(e)) { c.globalAlpha = 0.5; this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL); c.globalAlpha = 1; }
     for (const e of m.entities) if (vis(e.x, e.y)) {
       this.thing(e.kind, (e.x - cx) * CELL, (e.y - cy) * CELL, m.tiles[e.y * m.w + e.x]);
@@ -166,15 +165,17 @@ export class Renderer {
     else if (g.won) this.victory(g);
   }
 
-  /** A hooded figure, seen from a long way off. */
+  /** The old statue on the ridge: a hooded stone figure on a plinth, holding a star. */
   private figure(px: number, py: number) {
-    const c = this.ctx, u = CELL / 24, sway = this.frame % 2 ? u : 0;
+    const c = this.ctx, u = CELL / 24;
     const shape = (col: string, pts: number[][]) => { c.fillStyle = col; c.beginPath(); pts.forEach(([x, y], k) => k ? c.lineTo(px + x * u, py + y * u) : c.moveTo(px + x * u, py + y * u)); c.closePath(); c.fill(); };
-    shape('#030d1d', [[12, 3], [17, 7], [17, 22], [8, 22], [2 - sway / u, 20], [8, 10]]);          // dark outline
-    shape('#fff2d8', [[12, 4], [15, 7], [12, 11], [10, 21], [3 - sway / u, 19], [9, 10]]);         // wind-blown cloak
-    shape('#284661', [[12, 11], [16, 9], [16, 21], [10, 21]]);                                     // body in shadow
-    shape('#030d1d', [[13, 6], [15.5, 7.5], [15, 10], [12.5, 10]]);                                // the hood is empty
-    this.star(px + 21 * u, py + 9 * u, 3.5 * u);
+    shape('#030d1d', [[11, 1], [17, 6], [18, 18], [20, 18], [20, 24], [3, 24], [3, 18], [5, 18], [7, 8]]);   // outline
+    shape('#8d8f94', [[4, 19], [19, 19], [19, 23], [4, 23]]);                                              // plinth
+    shape('#b9b7b0', [[11, 2], [14, 5], [11, 9], [10, 18], [6, 18], [8, 8]]);                               // cloak, lit side
+    shape('#5f6b78', [[11, 9], [15, 7], [17, 18], [10, 18]]);                                               // cloak, shaded side
+    shape('#030d1d', [[12, 4], [15, 6], [14.5, 8.5], [11.5, 8.5]]);                                         // empty hood
+    shape('#8d8f94', [[14, 10], [20, 8], [20, 10], [15, 12]]);                                              // arm
+    this.star(px + 20.5 * u, py + 4.5 * u, 3.5 * u);
   }
   private star(x: number, y: number, r: number, color = '#ffb743') {
     const c = this.ctx, k = r * 0.12; c.fillStyle = color; c.beginPath(); c.moveTo(x, y - r);

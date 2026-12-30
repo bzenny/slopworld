@@ -8,7 +8,6 @@ import { generateLevel, MAX_DEPTH } from '../src/dungeon';
 import { Choice, Game } from '../src/game';
 import { bfs, DIRS8 } from '../src/rng';
 import { clueTunnel, greatCave, NEST, sealer } from '../src/story';
-import { blankStone } from '../src/traces';
 import { generateWorld } from '../src/world';
 import { buyList, buyPrice, DISLIKED_LINES, giverCity, giverMarker, QUESTS, questOffer, sellList, stockList, SHOP_TIERS, buy as shopBuy, sell as shopSell } from '../src/talk';
 
@@ -900,7 +899,7 @@ if (failures) throw new Error(`SIM FAILED: ${failures} check(s)`);
 }
 // ---- main questline: playable start to finish on many worlds, the cave locked until the Seal ----
 {
-  let ok = 0, watchers = 0, stones = 0; const N = 60;
+  let ok = 0, statues = 0; const N = 60;
   for (let seed = 1; seed <= N; seed++) {
     const g = new Game(seed), ow = g.continent.overworld, p = g.player;
     const reach = bfs(ow.w, ow.h, (x, y) => walkable(ow.tiles[y * ow.w + x]), p.x, p.y);
@@ -921,15 +920,14 @@ if (failures) throw new Error(`SIM FAILED: ${failures} check(s)`);
     const king = g.map.entities.find(e => e.kind === 'axolotl_king')!; g.hurt(king, 9999, 'test');
     steps.push(g.won && (g.main.step as number) === 5 && !g.act({ t: 'wait' }));
     if (steps.every(Boolean)) ok++; else console.log(`main quest seed ${seed}: ${steps.map(s => s ? 1 : 0).join('')}`);
-    if (g.posts.length === 3) watchers++;
-    if (ow.tiles.some((t, i) => t === 'ow_gravestone' && blankStone(g, i % ow.w, (i / ow.w) | 0))) stones++;
+    const S = g.ridgeStatue; if (ow.tiles[S] === 'ow_mountain' && !ow.entities.some(e => e.y * ow.w + e.x === S)) statues++;
     if (seed > 5) continue;
     const early = new Game(seed); early.inv.push({ id: 'seal', qty: 1 }); const E = greatCave(early)!; early.player.x = E.x; early.player.y = E.y;
     check(early.descend(), 'main quest: holding the Seal opens the cave at any step');
-    const v = JSON.parse(new Game(seed).toSave()); delete v.main; delete v.traces;
+    const v = JSON.parse(new Game(seed).toSave()); delete v.main;
     check(Game.fromSave(JSON.stringify(v)).main.step === 1, 'main quest: older saves load');
   }
-  console.log(`main quest: ${ok}/${N} worlds completable; ridges ${watchers}/${N}, stones ${stones}/${N}`);
-  check(ok === N && watchers === N, 'main quest on every world');
+  console.log(`main quest: ${ok}/${N} worlds completable; statues ${statues}/${N}`);
+  check(ok === N && statues === N, 'main quest on every world');
 }
 console.log('SIM OK');
